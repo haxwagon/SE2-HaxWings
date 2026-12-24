@@ -1,0 +1,37 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "794c5233-6a1c-4932-b37c-03a0e539d069",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "83121273-822b-5164-95d0-5b3a09c665ab",
+      "UIData": {
+        "Name": "HaxWings_TailMini",
+        "Icon": "{G}eb79ccb5-f71a-5da0-aa6b-234acc7f79c8"
+      },
+      "BlockKind": "e4310da2-70e0-5a6f-b6ce-d4164ef26bb5",
+      "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b",
+      "Recipe": "1639a863-106d-4007-82a4-c52d4df8505c",
+      "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
+      "PCU": 30,
+      "ConsumedResource": {
+        "Type": "bcded093-f5c0-4997-af3a-a6fbd853ad66",
+        "Amount": 1
+      },
+      "ConsumptionPriority": {
+        "Priority": 9
+      },
+      "MountPointGeneratorSettings": {
+        "Directions": "Up, Down, Forward, Backward, Left, Right"
+      },
+      "PlacerDefinition": "d6de409a-49ba-52b8-962d-7c64e8881697"
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockDefinition",
+    "PriorityOverride": false
+  }
+}

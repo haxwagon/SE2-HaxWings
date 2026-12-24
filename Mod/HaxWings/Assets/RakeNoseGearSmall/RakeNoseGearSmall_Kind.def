@@ -1,0 +1,15 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "cbd3297d-9461-5882-be6c-3f67de7d7354",
+    "Name": "HaxWings_RakeNoseGearSmallKind",
+    "Description": "HaxWings_RakeNoseGearSmallInfo",
+    "OrderingPriority": 55,
+    "BlockGroups": []
+  }
+}

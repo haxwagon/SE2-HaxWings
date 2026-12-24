@@ -1,0 +1,19 @@
+{
+  "$Bundles": {
+    "Game2": "4.1.1.97",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.Items.InventoryDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "1fc20082-4d2b-5229-b236-b339a393f724",
+    "MaxStacks": 96,
+    "MaxMass": 25000,
+    "WhitelistedItems": [],
+    "WhitelistedTypes": "Component",
+    "InventoryName": "HaxBayDoors_FabricationBayInventoryName",
+    "PreventStockpilingFromRemovingItems": false,
+    "PreventStockpilingFromAddingItems": false,
+    "ExcludeFromCapacityStats": false
+  }
+}

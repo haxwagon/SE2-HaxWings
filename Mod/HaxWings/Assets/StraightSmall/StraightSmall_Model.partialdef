@@ -1,0 +1,73 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "f104e970-bdcc-4a09-892d-8cc96e039998",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "653cf57e-a5f5-5465-8bf5-c5b7e49e4df9",
+      "Model": "{G}8a81a891-9955-5eb1-9d81-214433440a0d",
+      "Dummies": {
+        "$DeltaEncoded": true,
+        "Keys": [
+          "3f5ddfdc-0956-5021-9c22-4481a26a1cf4"
+        ],
+        "Changed": [
+          {
+            "Kind": "Insert",
+            "Index": 0,
+            "Value": {
+              "Name": "FlightPanel",
+              "Type": "b15d441f-88d0-4722-a377-7adfd75579e7",
+              "SupportingFracture": null,
+              "Transform": {
+                "Transform": {
+                  "Position": {
+                    "X": 0.125,
+                    "Y": 0.37,
+                    "Z": 0.0050000000000000044
+                  },
+                  "Orientation": {
+                    "X": 0.70710678,
+                    "Y": 0,
+                    "Z": 0,
+                    "W": 0.70710678
+                  }
+                },
+                "EulerHint": {
+                  "X": 90,
+                  "Y": 0,
+                  "Z": 0
+                }
+              },
+              "Scale": {
+                "X": 0.28,
+                "Y": 0.24,
+                "Z": 0.05
+              }
+            }
+          }
+        ],
+        "Removed": []
+      },
+      "BuildProgressModels": [
+        {
+          "Key": "c2d5826f-dd15-56f1-91a8-4a33e627b105",
+          "Value": {
+            "BuildRatioLowerBound": 0,
+            "Model": "{G}8a81a891-9955-5eb1-9d81-214433440a0d",
+            "PartChanges": {
+              "_data": []
+            }
+          }
+        }
+      ]
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.Models.BlockModelComponentDefinition",
+    "PriorityOverride": false
+  }
+}

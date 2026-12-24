@@ -1,0 +1,73 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "f104e970-bdcc-4a09-892d-8cc96e039998",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "cf26ed8e-e92d-5d8f-bb1c-337f6bfe1d13",
+      "Model": "{G}383dd3fa-f37a-56ee-a0d3-bd79f373c132",
+      "Dummies": {
+        "$DeltaEncoded": true,
+        "Keys": [
+          "43a403e8-197e-53bb-891a-df09b6b32495"
+        ],
+        "Changed": [
+          {
+            "Kind": "Insert",
+            "Index": 0,
+            "Value": {
+              "Name": "FlightPanel",
+              "Type": "b15d441f-88d0-4722-a377-7adfd75579e7",
+              "SupportingFracture": null,
+              "Transform": {
+                "Transform": {
+                  "Position": {
+                    "X": 0.125,
+                    "Y": 0.615,
+                    "Z": 0.125
+                  },
+                  "Orientation": {
+                    "X": 0.70710678,
+                    "Y": 0,
+                    "Z": 0,
+                    "W": 0.70710678
+                  }
+                },
+                "EulerHint": {
+                  "X": 90,
+                  "Y": 0,
+                  "Z": 0
+                }
+              },
+              "Scale": {
+                "X": 0.28,
+                "Y": 0.24,
+                "Z": 0.05
+              }
+            }
+          }
+        ],
+        "Removed": []
+      },
+      "BuildProgressModels": [
+        {
+          "Key": "2e495742-d6c1-586a-a286-4635c3921033",
+          "Value": {
+            "BuildRatioLowerBound": 0,
+            "Model": "{G}383dd3fa-f37a-56ee-a0d3-bd79f373c132",
+            "PartChanges": {
+              "_data": []
+            }
+          }
+        }
+      ]
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.Models.BlockModelComponentDefinition",
+    "PriorityOverride": false
+  }
+}

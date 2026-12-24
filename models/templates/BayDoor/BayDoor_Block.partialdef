@@ -1,0 +1,37 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "794c5233-6a1c-4932-b37c-03a0e539d069",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "ac6825e3-3e00-5a00-ba20-5e4bbf1bc7aa",
+      "UIData": {
+        "Name": "HaxBayDoors_BayDoorName",
+        "Icon": "{G}51d167a3-bdce-55d5-ba8d-399408128283"
+      },
+      "BlockKind": "1ffbe7e5-2533-57f5-8e3f-835d40c9020b",
+      "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b",
+      "Recipe": "1639a863-106d-4007-82a4-c52d4df8505c",
+      "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
+      "PCU": 80,
+      "ConsumedResource": {
+        "Type": "bcded093-f5c0-4997-af3a-a6fbd853ad66",
+        "Amount": 1
+      },
+      "ConsumptionPriority": {
+        "Priority": 9
+      },
+      "MountPointGeneratorSettings": {
+        "Directions": "Up, Down, Forward, Backward, Left, Right"
+      },
+      "PlacerDefinition": "4a517325-c272-55fb-b530-2ed378912326"
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockDefinition",
+    "PriorityOverride": false
+  }
+}

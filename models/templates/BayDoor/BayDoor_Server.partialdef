@@ -1,0 +1,56 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "51e6d0e7-6f67-4d22-8204-7b45453dbd1b",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "3e13edac-e7ce-5f3a-8b27-40c5a6befa4e",
+      "_entity": {
+        "Definition": "9265bea4-7b9d-5321-90c5-5965f2224265",
+        "ObjectBuilders": {
+          "$DeltaEncoded": true,
+          "Keys": [
+            "b7bf405c-71aa-46a1-a5ec-4c690f2ab7e3",
+            "e58b8f69-45da-40d4-82b0-f1a82564a53a",
+            "d358358e-30b3-484a-b8b8-2e5568c7298b",
+            "4f2bc5f9-6a6d-4347-a1eb-5937cbce6727",
+            "aab384a0-648b-4794-82e9-9fd84640778b",
+            "890eced6-417c-4097-a79b-a3a2f085713e",
+            "60e7c36a-2b7a-4a26-bf52-3bf6a5278d7e",
+            "8bca1393-f5e2-45c8-b805-720b115e4dfa"
+          ],
+          "Changed": [
+            {
+              "Kind": "Insert",
+              "Index": 3,
+              "Value": {
+                "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockObjectBuilder",
+                "Color": null,
+                "BuildProgress": 1,
+                "HealthIntegrity": 1,
+                "DisplayName": {
+                  "RawText": ""
+                },
+                "Enabled": true,
+                "WasSupplied": false,
+                "Generated": false,
+                "EphemeralFirstItem": false
+              }
+            }
+          ],
+          "Removed": [
+            "bc5652a0-1296-4040-adc3-a2b9c35d5afc",
+            "91e12dcf-837b-4bec-8269-cf48c52a1e1f"
+          ]
+        }
+      }
+    },
+    "DefinitionType": "VRage:Keen.VRage.Core.Game.Definitions.PrefabDefinition",
+    "PriorityOverride": false
+  }
+}

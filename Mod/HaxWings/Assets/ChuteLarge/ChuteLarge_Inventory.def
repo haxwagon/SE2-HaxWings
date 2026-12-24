@@ -1,0 +1,21 @@
+{
+  "$Bundles": {
+    "Game2": "4.1.1.97",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.Items.InventoryDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "d35e9139-0894-5855-a158-404259b5d676",
+    "MaxStacks": 1,
+    "MaxMass": 500,
+    "WhitelistedItems": [
+      "824e331b-a798-479e-9276-5d35dc02df35"
+    ],
+    "WhitelistedTypes": "Component",
+    "InventoryName": "HaxWings_ChuteLargeInventoryName",
+    "PreventStockpilingFromRemovingItems": false,
+    "PreventStockpilingFromAddingItems": false,
+    "ExcludeFromCapacityStats": false
+  }
+}

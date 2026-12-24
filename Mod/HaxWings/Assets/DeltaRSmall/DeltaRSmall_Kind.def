@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "ef557237-b2b9-5c39-9f10-c1181baac80e",
+    "Name": "HaxWings_DeltaRSmallKind",
+    "Description": "HaxWings_DeltaRSmallInfo",
+    "OrderingPriority": 28,
+    "BlockGroups": [
+      {
+        "Key": "01a25aa6-e627-5250-a206-aa92f97189db",
+        "Value": "18963526-2b92-52cc-b8a5-749924c5620e"
+      }
+    ]
+  }
+}

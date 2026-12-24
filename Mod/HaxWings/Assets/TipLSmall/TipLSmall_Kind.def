@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "61a763d2-1dd0-5a99-a83c-602e9edfbe2d",
+    "Name": "HaxWings_TipLSmallKind",
+    "Description": "HaxWings_TipLSmallInfo",
+    "OrderingPriority": 4,
+    "BlockGroups": [
+      {
+        "Key": "b0315b27-9005-5389-82d5-f81edab6b76b",
+        "Value": "bd0e8755-63d9-50fc-b38d-5e7d400dab16"
+      }
+    ]
+  }
+}

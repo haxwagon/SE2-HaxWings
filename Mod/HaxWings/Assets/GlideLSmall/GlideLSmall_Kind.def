@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "3f17ad13-bd2d-589b-8b45-87eb15a92b40",
+    "Name": "HaxWings_GlideLSmallKind",
+    "Description": "HaxWings_GlideLSmallInfo",
+    "OrderingPriority": 19,
+    "BlockGroups": [
+      {
+        "Key": "d3c6a39f-442d-5c84-9fdb-074c2c6bab31",
+        "Value": "18963526-2b92-52cc-b8a5-749924c5620e"
+      }
+    ]
+  }
+}

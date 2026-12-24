@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockGroupDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "19f09989-5afa-55ba-b88a-80e476d7e133",
+    "Name": "HaxWingsLanding",
+    "Order": 122,
+    "Subcategories": [
+      {
+        "Key": "5dc78187-170b-59a5-bedc-93e254810ed6",
+        "Value": "5d392093-ea09-4c07-bfee-de369bb5399f"
+      }
+    ],
+    "BlockKinds": []
+  }
+}

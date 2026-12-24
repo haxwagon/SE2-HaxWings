@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Plugin/Airfoil.cs"/>
+    <Compile Include="../../Plugin/FlightMath.cs"/>
+    <Compile Include="../../Plugin/Game/Device.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Compile Include="../../Plugin/Game/GearGeometry.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Compile Include="../../Plugin/Game/Hardware.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Reference Include="VRage.Library" HintPath="$(Game2Dir)/VRage.Library.dll" Condition="'$(Game2Dir)' != ''"/>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Game2Dir)' != ''">
+    <DefineConstants>$(DefineConstants);SE2</DefineConstants>
+  </PropertyGroup>
+</Project>

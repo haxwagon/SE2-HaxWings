@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "a4eb9afc-7054-524d-aac1-b3e2b5f428e1",
+    "Name": "HaxWings_SideMainGearSmallKind",
+    "Description": "HaxWings_SideMainGearSmallInfo",
+    "OrderingPriority": 45,
+    "BlockGroups": [
+      {
+        "Key": "d5871663-b70b-55d0-abd8-9f7c67173853",
+        "Value": "19f09989-5afa-55ba-b88a-80e476d7e133"
+      }
+    ]
+  }
+}

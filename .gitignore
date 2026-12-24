@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.local/
+*.user
+*.log
+*.blend[0-9]*
+Game2Dir.local.props
+Thumbs.db
+
+__pycache__/
+*.pyc

@@ -1,0 +1,197 @@
+using Keen.Game2.Client.WorldObjects.CubeBlocks.Render;
+using Keen.Game2.Simulation.GameSystems.Ownership;
+using Keen.Game2.Client.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation;
+using Keen.Game2.Simulation.GameSystems.Identities;
+using Keen.Game2.Simulation.GameSystems.Permissions;
+using Keen.Game2.Simulation.Utils;
+using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation.WorldObjects.Movement;
+using Keen.VRage.Core;
+using Keen.VRage.Core.Game.Components;
+using Keen.VRage.Core.Game.Data;
+using Keen.VRage.Core.Game.Systems;
+using Keen.VRage.Core.Model;
+using Keen.VRage.DCS.Accessors;
+using Keen.VRage.DCS.Components;
+using Keen.VRage.Library.Mathematics;
+using Keen.VRage.Library.Utils;
+using Keen.VRage.Physics.Components;
+using Keen.VRage.Physics.Data;
+using Keen.VRage.Render.Contracts;
+using Keen.VRage.Render.Data;
+using Keen.VRage.Render.EngineComponents;
+using Keen.VRage.Render.Materials.Templates;
+using SE2Core;
+
+namespace HaxWings.Game;
+
+internal sealed partial class Actuator(FunctionalBlockComponent block,Device spec)
+{
+    public Entity? Server;
+    public Device Spec=>spec;
+    public CubeGridComponent Grid=>block.Grid;
+    internal volatile float Fraction;
+    internal float Surface=>steering;
+    internal int ToolbarCommand;
+    int action,altitude,mode,lengthPercent=100;
+    bool loaded;
+    long last;
+    WingCollider? shape;
+    string message="";
+    static readonly string[] modes=["Automatic","Pitch","Roll","Yaw","Neutral","Flaps 12°","Flaps 25°"];
+    internal bool Owned(Session session){
+        var ids=session.SessionComponents.Components.OfType<IdentitiesSessionComponent>().FirstOrDefault();
+        return ids!=null && session.SessionComponents.Components.OfType<PermissionsSessionComponent>()
+            .Any(p=>p.IsOwner(Grid.Entity,ids.LocalIdentity));
+    }
+    bool Prepare(Session session){
+        if(block.IsDestroyed||Grid.GridClosing||block.BuildProgress<1)return false;
+        if(spec.Chute)return true;
+        shape??=WingCollider.Mount(session,block,spec);
+        return shape is {Alive:true};
+    }
+    bool Permitted(Session session,CubeBlockComponent target){
+        var components=session.SessionComponents.Components;
+        var ids=components.OfType<IdentitiesSessionComponent>().FirstOrDefault();
+        return ids!=null&&target.Entity.TryGet<BlockPermissionsComponent>()!=null&&
+            components.OfType<PermissionsSessionComponent>().Any(p=>p.CanUseBlockAction(
+                target.Entity,Grid.Entity,ids.LocalIdentity,StringId.Get("Unrestricted")));
+    }
+    float Deflection(){
+        if(!Grid.Data.TryGet<ControlData>(out var input)||!Grid.Data.TryGet<RigidBodyMassProperties>(out var mass))return Device.Mix(default,default,mode);
+        var pose=block.Data.Get<RelativeTransform>();
+        var up=pose.Orientation.GetUp();
+        var arm=pose.Position+Vector3.Transform(new Vector3(.125f+(spec.Glider?spec.Side*(spec.Sections+1)*.213f:0),.125f,.125f+spec.Hinge+spec.BladeDepth*.5f),pose.Orientation)-mass.CenterOfMass;
+        // Downward trailing edge increases lift. Project the requested torque
+        // onto this surface's torque axis, including vertical and inverted tails.
+        var torque=Vector3.Cross(arm,up);
+        var command=input.Rotation;
+        if(mode is >=1 and <=3 && Grid.Data.TryGet<ControlReferenceOrientation>(out var reference)){
+            var inverse=Quaternion.Conjugate(reference.Orientation);
+            command=Vector3.Transform(command,inverse);
+            torque=Vector3.Transform(torque,inverse);
+        }
+        return Device.Mix(torque,command,mode);
+    }
+    void Publish()=>DeviceSave.Publish(block.Entity,new(Fraction,action,altitude,mode,LengthPercent:lengthPercent));
+    public void Simulate(Session session,long time,BlockSection.Ticket? ticket){
+        if(!Prepare(session)){if(ticket!=null)ticket.State="Waiting for a completed block and grid physics.";return;}
+        if(!loaded){
+            if(DeviceSave.Restore(block.Entity) is {} state){
+                float restored=spec.SavedStroke(state);
+                if(!spec.Chute&&!shape!.Move(restored,false))return;
+                Fraction=restored;action=state.Action;altitude=state.Altitude;mode=state.Mode;lengthPercent=state.LengthPercent;
+            }
+            loaded=true;
+        }
+        if(last==time)return;
+        float dt=(float)Math.Clamp((time-last)/(double)TimeSpan.TicksPerSecond,0,.05);
+        last=time;
+        int op=ticket==null?0:Interlocked.Exchange(ref ticket.Order,0);
+        if(op==0)op=Interlocked.Exchange(ref ToolbarCommand,0);
+        if(op!=0)message="";
+        if(spec.Gear){
+            Wheels(session,op,dt,ticket);
+        }else if(spec.Chute){
+            Parachute(session,time,dt,op,ticket);
+        }else{
+            if(op is >=20 and <=26)mode=op-20;
+            else if(spec.Glider&&op is >=1 and <=5){
+                action=op is 1 or 4?1:op==2?0:-1;
+                if(op>=4)foreach(var d in Equipment.active.Values){
+                    if(d.Grid!=Grid||!d.loaded||d.specKind!=spec.Name[..^1]||d.Spec.Size!=spec.Size)continue;
+                    d.action=action;d.message="";d.Publish();
+                }
+            }
+            float target=action>0?1:action<0?0:Fraction;
+            bool live=!spec.Glider||Fraction==1&&action>=0;
+            float wanted=live&&block.Functional?Deflection()*.48f:0;
+            float turn=FlightMath.Advance(steering,wanted,dt,.5f);
+            // Return the trailing edge to neutral before sliding panels together.
+            float next=spec.Glider&&block.Functional&&steering==0?
+                FlightMath.Advance(Fraction,target,dt,spec.Large?4:spec.Mini?1.65f:2.5f):Fraction;
+            if(next!=Fraction||turn!=steering){
+                if(shape!.Move(next,true,turn)){
+                    Fraction=next;steering=turn;
+                    if(message.StartsWith("Blocked",StringComparison.Ordinal))message="";
+                }else{
+                    action=0;message="Blocked · "+shape.Blocker;
+                }
+            }
+            if(Fraction==target)action=0;
+            if(ticket!=null){
+                var state=spec.Glider?$"{spec.Extension(Fraction):P0} extended · {Enumerable.Range(1,spec.Sections).Sum(i=>spec.Panel(i,Fraction).Area+spec.BladeArea(i,Fraction)):F1} m²\n":"";
+                ticket.Primary=mode;ticket.Motion=action>0?0:action<0?2:Fraction==1?0:Fraction==0?2:1;
+                ticket.State=state+$"{modes[mode]} · {steering*57.296f:F1}°   "+(block.Functional?message:"Check power and On/Off");
+            }
+        }
+        Publish();
+    }
+    string specKind=>spec.Glider?spec.Name[..^1]:"";
+
+    RootEntity root;
+    BlockModelRenderer? owner;
+    RenderId ownerId;
+    ResourceHandle<ModelAsset> original;
+    const RenderFlags Flags=RenderFlags.Visible|RenderFlags.IsBlockGrid|RenderFlags.ThirdPersonCharacter;
+    readonly List<ModelEntity> parts=new();
+    int canopyIndex=-1;
+    RelativeTransform previous;
+    float drawn=float.NaN,lastSurface;
+    ColorHSV? paint;
+    public bool Uses(GridRenderComponent g)=>root.IsValid&&g.RenderRootEntity.Id.Equals(root.Id);
+    public void Release(bool restore=true){
+        if(restore&&owner!=null&&owner.FullRenderModel is {IsValid:true} model&&model.Id.Equals(ownerId)){
+            model.UpdateModel(original);
+            owner.OnFullModelCreated?.Invoke(model);
+        }
+        owner=null;
+        foreach(var p in parts)p.Dispose();
+        parts.Clear();root=default;paint=null;drawn=float.NaN;
+    }
+    public void Show(Session client,Actuator src){
+        float t=src.Fraction;
+        if(!Prepare(client)||(!spec.Chute&&!shape!.Move(t,false,src.steering,src.compression)) ||
+           Grid.Entity.TryGet<GridRenderComponent>() is not {} render||!render.RenderRootEntity.IsValid){
+            Release();return;
+        }
+        if(!Uses(render)&&parts.Count!=0)Release();
+        if((spec.Glider||spec.Chute) && t<=0){if(parts.Count>0||owner!=null)Release();return;}
+        var component=block.Entity.Components.OfType<BlockRenderComponent>().FirstOrDefault();
+        if(component==null||Equipment.Renderer?.GetValue(component) is not BlockModelRenderer current||
+            !current.FullRenderModel.IsValid||current.DamagedRenderModel.IsValid){Release();return;}
+        if(spec.Glider){
+            var model=current.FullRenderModel;
+            if(owner!=null&&(owner!=current||!model.Id.Equals(ownerId)))Release();
+            if(owner==null){
+                owner=current;ownerId=model.Id;original=current.CurrentFullModelHandle;
+                model.UpdateModel(new ResourceHandle<ModelAsset>(spec.Housing));
+                current.OnFullModelCreated?.Invoke(model);
+            }
+        }
+        root=render.RenderRootEntity;
+        var pose=block.Data.Get<RelativeTransform>();
+        if(!spec.Chute&&!spec.Gear&&src.steering==lastSurface&&t==drawn&&previous.Equals(in pose)&&Nullable.Equals(paint,block.Color))return;
+        previous=pose;drawn=t;lastSurface=src.steering;
+        var contracts=RenderEngineComponent.Instance.RenderContracts;
+        int stage=spec.Chute?FlightMath.Stage(t):0;
+        if(spec.Chute&&stage!=canopyIndex&&parts.Count>0){
+            parts[0].UpdateModel(new ResourceHandle<ModelAsset>(spec.Model(stage)));
+        }
+        canopyIndex=stage;
+        for(int i=0;i<spec.Parts;i++){
+            var (offset,q)=spec.Chute?CanopyPose(src):spec.Pose(i,t,src.steering,src.compression);
+            if(spec.Gear&&i<spec.Wheels)q*=Quaternion.CreateFromAxisAngle(Vector3.UnitX,src.spin);
+            var transform=pose*new RelativeTransform(offset,q);
+            if(i==parts.Count)parts.Add(contracts.CreateModelEntity("HaxWings",new ResourceHandle<ModelAsset>(spec.Model(spec.Chute?stage:i)),transform,root,Flags));
+            else parts[i].UpdateTransform(transform);
+        }
+        if(!Nullable.Equals(paint,block.Color)){
+            paint=block.Color;
+            ColoringCustomData? color=paint is {} hsv?new ColoringCustomData{PrimaryColoringHSV=hsv}:null;
+            foreach(var p in parts)p.SetEntityCustomData(color);
+        }
+    }
+}

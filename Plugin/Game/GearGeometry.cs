@@ -1,0 +1,192 @@
+using Keen.VRage.Library.Mathematics;
+namespace HaxWings.Game;
+
+internal sealed partial record Device
+{
+    public bool Gear=>Name.EndsWith("Gear",StringComparison.Ordinal);
+    public bool FixedGear=>Name.StartsWith("Fixed",StringComparison.Ordinal);
+    // Bits 0 and 1 store the brake and steering settings. Old nose IDs default
+    // to steering enabled. A saved explicit off overrides that legacy default.
+    public bool LegacyGear=>Gear&&Name.Contains("Nose",StringComparison.Ordinal);
+    public bool Steers(int mode)=>(mode&2)!=0||LegacyGear&&(mode&4)==0;
+    public int GearSetting(int mode,int command)=>command switch {
+        30=>mode^1,31=>(mode&1)|2,32=>(mode&1)|4,33=>mode|1,34=>mode&~1,_=>mode
+    };
+    public bool SideGear=>Name.StartsWith("Side",StringComparison.Ordinal);
+    public bool Raked=>Name.StartsWith("Rake",StringComparison.Ordinal);
+    public float Scale=>Mini?2f/3:Large?2:1;
+    public int Wheels=>Mini?1:Large?4:2;
+    public float Hand=>Name.Contains("LeftGear",StringComparison.Ordinal)?-1:1;
+    public float WidthFactor=>Raked?(Mini?.75f:.5f):1;
+    public float CaseFactor=>Raked?WidthFactor:Mini?1.5f:1;
+    public float TireRadius=>Scale*WidthFactor*(Large?.158f:.175f);
+    public const float SteeringLimit=.959931f;
+    public float Steering(float input,float speed,int mode)=>Steers(mode)?
+        Math.Clamp(input,-1,1)*SteeringLimit*Math.Clamp(7/Math.Max(7,Math.Abs(speed)),.12f,1):0;
+    public bool SwingOut=>Raked||SideGear;
+    public int LegParts=>SwingOut?13:11;
+    public int Sleeve=>Wheels+LegParts-1;
+    public int Doors=>FixedGear?0:Raked?4:2;
+    public bool Door(int i)=>Gear&&!FixedGear&&i>=Wheels+LegParts;
+    public int GearModel(int i){
+        if(i<Wheels)return 0;
+        if(Door(i))return Models.Length-1;
+        if(i==Sleeve)return FixedGear?Models.Length-1:Models.Length-2;
+        int j=i-Wheels;
+        return j<4?j+1:j<8?5:j<10?6:7;
+    }
+    public float Opening(float t)=>Math.Clamp(t/.25f,0,1);
+    public const float Deployed=.8f;
+    public const float Travel=.375f;
+    public float Stroke(float t)=>FixedGear?1:Math.Clamp((t-.25f)/(Deployed-.25f),0,1);
+    // The animation is eased. Invert it so the requested percentage is physical travel.
+    public float LowerLimit(int percent){
+        float u=Math.Clamp(percent,0,100)/100f;
+        float t=u is 0 or 1?u:.5f-MathF.Sin(MathF.Asin(1-2*u)/3);
+        return FixedGear?t:Deployed+(1-Deployed)*t;
+    }
+    public float Reach(float t)=>Travel*Ease(FixedGear?t:Math.Clamp((t-Deployed)/(1-Deployed),0,1));
+    // Preserve the previous wheel height when a deployed ship is loaded on the ground.
+    public float SavedStroke(DeviceState state)=>!Gear||!state.Legacy?state.Stroke:FixedGear?0:
+        state.Stroke<=.25f?state.Stroke:.25f+(state.Stroke-.25f)*(Deployed-.25f)/.75f;
+    public float RadiusToAxle=>.875f-TireRadius/Scale+(Raked?.08f*WidthFactor:0);
+    static float Ease(float u)=>u*u*(3-2*u);
+    public float Fold(float t)=>SideGear?Ease(Math.Clamp((Stroke(t)-.24f)/.76f,0,1)):
+        Raked?Math.Clamp((Stroke(t)-.34f)/.66f,0,1):Stroke(t);
+    // Roll the trunnion and its braces together. The truck stays level.
+    Quaternion CarrierFrame(float t)=>SwingOut?Roll(Ease(Math.Clamp((Stroke(t)-(Raked?.34f:0))/.48f,0,1))*MathF.PI/6):Quaternion.Identity;
+    static Quaternion Roll(float a)=>Quaternion.CreateFromAxisAngle(Vector3.UnitZ,a);
+    static Quaternion Pitch(float a)=>Quaternion.CreateFromAxisAngle(Vector3.UnitX,a);
+    // Outboard bays have a parallel pair of swing arms on vertical bearings.
+    // First carry the horizontal assembly clear, then rotate on the trunnion.
+    Vector3 Reflect(Vector3 p)=>new(Hand*p.X,p.Y,p.Z);
+    public Vector3 Bearing(float t)=>Reflect(RightBearing(t));
+    Vector3 RightBearing(float t){
+        if(!SwingOut)return new Vector3(0,0,FixedGear?0:-.582f);
+        float travel=Math.Clamp(Stroke(t)/.34f,0,1);
+        if(SideGear){
+            const float radius=.266085f;
+            travel=Ease(travel);
+            float begin=MathF.Asin(-.205f/radius);
+            float angle=begin+(MathF.Atan2(.255f,.076f)-begin)*travel;
+            return new Vector3(.165f+radius*MathF.Sin(angle),0,-.658f+radius*MathF.Cos(angle));
+        }
+        float a=(2*travel-1)*MathF.Atan2(.21f,.108f);
+        float r=MathF.Sqrt(.21f*.21f+.108f*.108f);
+        return new Vector3(WidthFactor*(-.094f+r*MathF.Sin(a)),.08f*WidthFactor,-.69f+WidthFactor*r*MathF.Cos(a));
+    }
+    Quaternion Reflect(Quaternion q)=>new(q.X,Hand*q.Y,Hand*q.Z,q.W);
+    public Quaternion Leg(float t)=>Reflect(RightLeg(t));
+    Quaternion RightLeg(float t)=>CarrierFrame(t)*Pitch((Fold(t)-1)*MathF.PI*.5f);
+    public Vector3 Hub(float t,float compression=0)=>Origin+Scale*(Bearing(t)+
+        Vector3.Transform(-Vector3.UnitY,Leg(t))*(RadiusToAxle+Reach(t)-compression));
+    public (Vector3 Offset,Quaternion Rotation) GearPose(int i,float t,float yaw=0,float compression=0){
+        // Reflect the mechanism about the case center, keeping pilot yaw in the ship frame.
+        var (p,q)=RightPose(i,t,Hand*yaw,compression);
+        return (Hand<0?Origin+Reflect(p-Origin):p,Reflect(q));
+    }
+    (Vector3 Offset,Quaternion Rotation) RightPose(int i,float t,float yaw,float compression){
+        int stage=i-Wheels;
+        if(Door(i)){
+            int sign=(stage-LegParts)%2==0?-1:1;
+            if(SideGear){
+                var q=Roll(MathF.PI*.5f);
+                var b=Pitch(-sign*Opening(t)*MathF.PI*.5f);
+                var v=new Vector3(0,-.232f*CaseFactor,sign*.712f)+Vector3.Transform(new Vector3(0,0,-sign*.356f),b);
+                return (Origin+Scale*Vector3.Transform(v,q),q*b);
+            }
+            var frame=Roll(Raked?MathF.PI*.25f:0);
+            float angle=sign*Opening(t)*(Raked?2.01f:MathF.PI*.5f);
+            var hinge=Raked?new Vector3(sign*.65f,.023f,0):new Vector3(sign*.214f,-.232f,0);
+            if(Raked&&stage>=LegParts+2){
+                hinge+=Vector3.Transform(Vector3.UnitX*(-sign*.324f),Roll(angle));
+                angle-=sign*2.94f*Opening(t);
+            }
+            var swing=Roll(angle);
+            var arm=Vector3.Transform(Vector3.UnitX*(-sign*(Raked?.162f:.106f)),swing);
+            return (Origin+Scale*CaseFactor*Vector3.Transform(hinge+arm,frame),frame*swing);
+        }
+        var frameTilt=CarrierFrame(t);
+        var head=RightBearing(t);
+        var leg=RightLeg(t);
+        float k=WidthFactor;
+        var axis=Vector3.Transform(-Vector3.UnitY,leg);
+        var slide=Reach(t);
+        var hub=head+axis*(RadiusToAxle+slide-compression);
+        var heading=Quaternion.CreateFromAxisAngle(Vector3.UnitY,yaw);
+        (Vector3,Quaternion) At(Vector3 p,Quaternion rot)=>(Origin+Scale*p,rot);
+        if(i<Wheels){
+            var wheel=Mini?Vector3.Zero:k*new Vector3((i%2==0?-1:1)*.107f,0,Wheels==2?0:(i<2?-.184f:.184f));
+            return At(hub+Vector3.Transform(wheel,heading),heading);
+        }
+        if(stage==0)return At(head+axis*(Raked?.30f:.255f),leg);
+        if(i==Sleeve)return At(head+axis*((Raked?.29f:.25f)+slide),leg);
+        if(stage==1)return At(hub-axis*(Mini?.201f*k+.11656f:Raked?.225f:.188f),leg*heading);
+        if(stage==2)return At(hub,heading);
+        if(stage==3)return At(head+Vector3.Transform(k*new Vector3(0,.043f,.1125f),frameTilt),frameTilt);
+        if(stage>=10){
+            float z=(stage-10)*.225f*k;
+            var pin=new Vector3(Raked?-.094f*k:.165f,head.Y,(Raked?-.69f:-.658f)+z);
+            var tip=head+Vector3.UnitZ*z;
+            var r=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.Atan2(tip.X-pin.X,tip.Z-pin.Z))*Pitch(-MathF.PI*.5f);
+            return At((pin+tip)*.5f,r);
+        }
+        // Two constant-length links. The knee is the circle intersection in
+        // the plane of the hinge pins, including under suspension compression.
+        Vector3 a1,a2,normal;
+        float length;
+        if(stage<8){
+            float x=(stage<6?-.094f:.094f)*k;
+            a1=head+Vector3.Transform(new Vector3(x,.013f*k,.225f*k),frameTilt);
+            normal=Vector3.Transform(Vector3.UnitX,frameTilt);
+            a2=head+axis*.28f+normal*x;
+            length=.185f;
+        }else{
+            var aft=Vector3.Transform(Vector3.UnitZ,leg*heading);
+            a1=head+axis*((Raked?.56f:.47f)+slide)+aft*(.054f*k);
+            a2=hub-axis*(Mini?.20f*k:.065f)+aft*(.054f*k);
+            normal=Vector3.Transform(Vector3.UnitX,leg*heading);
+            length=.154f;
+        }
+        var line=a2-a1;
+        var bend=Vector3.Cross(line,normal);
+        var knee=(a1+a2)*.5f+bend*(MathF.Sqrt(Math.Max(0,length*length-line.LengthSquared()*.25f))/bend.Length());
+        var a=stage%2==0?a1:knee;
+        var b2=stage%2==0?knee:a2;
+        var plane=stage<8?frameTilt:leg*heading;
+        var local=Vector3.Transform(b2-a,Quaternion.Conjugate(plane));
+        var rotation=Pitch(MathF.Atan2(-local.Z,-local.Y));
+        return At((a+b2)*.5f,plane*rotation);
+    }
+    IEnumerable<Vector3> GearHull(int i){
+        if(i==Sleeve){
+            float radius=WidthFactor*(Large?.066f:.055f);
+            foreach(float sign in new[]{-1f,1f})for(int n=0;n<20;n++){
+                float theta=n*MathF.PI/10;
+                yield return Scale*new Vector3(radius*MathF.Cos(theta),sign*(Raked?.253f:.216f),radius*MathF.Sin(theta));
+            }
+            yield break;
+        }
+        int j=GearModel(i);
+        if(j<=2){
+            float r=j==0?TireRadius/Scale-.012f*WidthFactor:j==1?WidthFactor*(Large?.093f:.073f):.049f*(Mini?.8f:WidthFactor);
+            float half=j==1?(Raked?.30f:.255f):Mini?.11656f:Raked?.225f:.188f;
+            foreach(float side in new[]{-1f,1f})for(int k=0;k<20;k++){
+                float a=k*MathF.Tau/20,u=r*MathF.Cos(a),v=r*MathF.Sin(a);
+                yield return Scale*(j==0?new Vector3(side*.042f*WidthFactor,u,v):new Vector3(u,side*half,v));
+            }
+            yield break;
+        }
+        Vector3 dims=Door(i)?Raked?new(.319f,.035f,1.416f):SideGear?new(.421f,.035f,.708f):new(.21f,.035f,1.416f):
+            j switch {
+                3=>Mini?new(.168f,.25f,.056f):new(.19f,.1f,Wheels==4?.4f:.11f),
+                4=>new(.254f,.147f,.296f),
+                5=>new(.046f,.185f,.046f),
+                6=>new(.063f,.154f,.038f),
+                _=>new(.056f,SideGear?.2661f:.2361f,.057f)};
+        float w=Door(i)?CaseFactor:WidthFactor;
+        float h=j is 5 or 6||Door(i)&&!Raked?1:WidthFactor;
+        foreach(float x in new[]{-1f,1f})foreach(float y in new[]{-1f,1f})foreach(float z in new[]{-1f,1f})
+            yield return Scale*new Vector3(.5f*w*x*dims.X,h*(y*dims.Y*.5f+(j==3&&Mini?.095f:0)),.5f*z*dims.Z*(Door(i)?1:WidthFactor));
+    }
+}

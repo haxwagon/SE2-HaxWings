@@ -1,0 +1,26 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PlacementDefinition+BlockSymmetriesDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "f5fda8bb-71f2-5f33-8d42-aba596b8197f",
+    "XAxis": {
+      "X": 0,
+      "Y": 0,
+      "Z": 0
+    },
+    "YAxis": {
+      "X": 0,
+      "Y": 0,
+      "Z": 2
+    },
+    "ZAxis": {
+      "X": 0,
+      "Y": 2,
+      "Z": 0
+    }
+  }
+}
