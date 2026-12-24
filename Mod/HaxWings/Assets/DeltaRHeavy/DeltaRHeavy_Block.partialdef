@@ -1,0 +1,37 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "794c5233-6a1c-4932-b37c-03a0e539d069",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "bb47839a-1b31-5aaa-9c2c-94da20d60978",
+      "UIData": {
+        "Name": "HaxWings_DeltaRHeavy",
+        "Icon": "{G}65373839-24a6-5c96-8cb1-17715fe2431c"
+      },
+      "BlockKind": "ef557237-b2b9-5c39-9f10-c1181baac80e",
+      "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b",
+      "Recipe": "1639a863-106d-4007-82a4-c52d4df8505c",
+      "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
+      "PCU": 30,
+      "ConsumedResource": {
+        "Type": "bcded093-f5c0-4997-af3a-a6fbd853ad66",
+        "Amount": 1
+      },
+      "ConsumptionPriority": {
+        "Priority": 9
+      },
+      "MountPointGeneratorSettings": {
+        "Directions": "Up, Down, Forward, Backward, Left"
+      },
+      "PlacerDefinition": "af5b60ee-97ff-5e2b-be06-cbead1148ba0"
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockDefinition",
+    "PriorityOverride": false
+  }
+}

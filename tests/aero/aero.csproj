@@ -9,8 +9,12 @@
     <Compile Include="../../Plugin/Airfoil.cs"/>
     <Compile Include="../../Plugin/FlightMath.cs"/>
     <Compile Include="../../Plugin/Game/Device.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Compile Include="../../Plugin/Game/WingFlow.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Reference Include="VRage.Core" HintPath="$(Game2Dir)/VRage.Core.dll" Condition="'$(Game2Dir)' != ''"/>
+    <Reference Include="VRage.Physics" HintPath="$(Game2Dir)/VRage.Physics.dll" Condition="'$(Game2Dir)' != ''"/>
     <Compile Include="../../Plugin/Game/GearGeometry.cs" Condition="'$(Game2Dir)' != ''"/>
     <Compile Include="../../Plugin/Game/Hardware.cs" Condition="'$(Game2Dir)' != ''"/>
+    <Compile Include="../../Plugin/Game/Profiles.cs" Condition="'$(Game2Dir)' != ''"/>
     <Reference Include="VRage.Library" HintPath="$(Game2Dir)/VRage.Library.dll" Condition="'$(Game2Dir)' != ''"/>
   </ItemGroup>
   <PropertyGroup Condition="'$(Game2Dir)' != ''">

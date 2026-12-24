@@ -110,6 +110,8 @@ internal sealed partial class BlockSection
     internal sealed class Ticket(EntityId id){
         public EntityId Id=id;
         public int Order,RequestedLength=-1;
+        public int RequestMin=-1,RequestMax=-1;
+        public volatile int MinMm=-1,MaxMm=-1;
         public volatile int Length=-1,Primary=-1,Secondary=-1,Motion=-1;
         public volatile string State="Reading flight equipment…";
     }
@@ -199,6 +201,43 @@ internal sealed partial class BlockSection
                 [20,21,22,23,24,25,26],v=>v.Primary);
             if(specs.All(d=>d.Glider)){
                 Mode("Wing",["Extend","Pause","Retract"],[1,2,3],v=>v.Motion);
+                bool mixedSizes=specs.Any(d=>d.SpanMm!=spec.SpanMm);
+                void Limit(bool lower){
+                    string title=lower?"Minimum length":"Maximum length";
+                    var label=Label(title);
+                    var slider=new Keen.Game2.Client.UI.Library.Controls.ContentControls.SliderControl{
+                        Minimum=0,Maximum=mixedSizes?100:spec.SpanMm/1000d,
+                        Increment=mixedSizes?1:.01,Rounding=mixedSizes?0:3,
+                        MinHeight=32,Name="PART_Slider",FormatString=mixedSizes?"{0:0}%":"{0:0.###} m",IsEnabled=false};
+                    TerminalRow.Add(rows,label,slider);
+                    bool syncing=false;
+                    void Set(){
+                        if(syncing||!slider.IsEnabled||Active!=tickets||!Matches())return;
+                        for(int i=0;i<tickets.Length;i++){
+                            int mm=(int)Math.Round(slider.Value*(mixedSizes?specs[i].SpanMm/100d:1000d));
+                            if(lower)Interlocked.Exchange(ref tickets[i].RequestMin,mm);
+                            else Interlocked.Exchange(ref tickets[i].RequestMax,mm);
+                        }
+                    }
+                    slider.ValueChanged+=(_,_)=>Guard(Set);
+                    readControls+=()=>{
+                        if(tickets.Any(v=>v.MinMm<0||v.MaxMm<0||Volatile.Read(ref v.RequestMin)>=0||Volatile.Read(ref v.RequestMax)>=0))return;
+                        int Value(int i){
+                            int mm=lower?tickets[i].MinMm:tickets[i].MaxMm;
+                            return mixedSizes?(int)Math.Round(mm*100d/specs[i].SpanMm):mm;
+                        }
+                        int first=Value(0);
+                        bool mixed=Enumerable.Range(1,tickets.Length-1).Any(i=>Value(i)!=first);
+                        label.Text=title+(mixed?" · Mixed":mixedSizes?" · Relative":"");
+                        syncing=true;
+                        try{
+                            slider.Value=mixedSizes?first:first/1000d;
+                            slider.IsEnabled=true;
+                        }finally{syncing=false;}
+                    };
+                    ToolTip.SetTip(slider,"Measured from the case. Retract stops at minimum and Extend stops at maximum. Mixed sizes use percentage of full span.");
+                }
+                Limit(true);Limit(false);
                 if(tickets.Length==1){Add("Extend pair",4);Add("Retract pair",5);}
             }
         }
@@ -208,7 +247,7 @@ internal sealed partial class BlockSection
             ToolTip.SetTip(rows,"Steering is limited to 55° at taxi speed. Unload wheels before changing reach or raising gear.");
         else if(tickets.Length==1)
             pane.Children.Add(Label(spec.Chute?"Automatic deployment uses height above ground on descent. Cutting disarms automatic deployment.":
-                spec.Glider?"At full span, Automatic follows pilot input. Pair moves both sides of this size and shape.":
+                spec.Glider?"Retract moves to minimum. Extend moves to maximum. Pair uses each wing’s own limits. Surfaces center during travel.":
                 "Automatic follows pilot input. Neutral holds the surface flush.",15));
         return pane;
     }

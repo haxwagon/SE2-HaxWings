@@ -1,5 +1,5 @@
 """Flight hardware and matching SDK and simulation identifiers."""
-from definitions import asset,uid,doc,designs
+from definitions import asset,uid,doc,designs,wing_tiers,glider_sizes
 import json
 from pathlib import Path
 here=Path(__file__).parent
@@ -13,7 +13,7 @@ def hardware():
         *[(path+'MainGear',label+' landing gear',desc+' Optional steering up to 55°.')
           for path,label,desc in [('Fixed','Fixed','Always down. Lower and raise adjust strut reach.'),('Down','Vertical','Folds down from an underside bay, then extends.'),('Rake','45°','Sloped doors. The strut angles 30° out from vertical, then extends.'),('Side','Side','Folds down 30° out from vertical, then extends.')]]]:
         handed=family.startswith(('Rake','Side'))
-        for size in (('Small','Large') if family=='Chute' else ('Small','Large','Mini')):
+        for size in (('Small','Large') if family=='Chute' else ('Small','Large','Mini') if family.endswith('Gear') else wing_tiers):
             yield family+size,family,title+(' R' if handed else ''),desc,size
             if handed:
                 left=family.replace('Main','Left')
@@ -46,10 +46,10 @@ def generate_hardware(base,texts,write_def):
             texts['HaxWings'+group]='HaxWings · '+dict(Wings='Atmospheric wings',Equipment='Parachutes',Landing='Landing gear',Deployables='Deployable wings')[group]
             write_def(groupPath,'Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockGroupDefinitionObjectBuilder',
                 Name='HaxWings'+group,Order=119+['Wings','Deployables','Equipment','Landing'].index(group),Subcategories=[{'Key':uid(group),'Value':'5d392093-ea09-4c07-bfee-de369bb5399f'}],BlockKinds=[])
-        large=size=='Large'
         label='HaxWings · '+title
-        mini=size=='Mini'
-        tier=size if family=='Chute' else {'Small':'Medium','Large':'Large','Mini':'Small'}[size]
+        tier=size if family=='Chute' else {'Small':'Medium','Large':'Large','Mini':'Small'}[size] if gear else wing_tiers[size]
+        large=tier=='Large'
+        mini=tier=='Small' and family!='Chute'
         texts[name]=label+' · '+tier
         if size=='Small':
             texts[name+'Kind']=label
@@ -111,7 +111,7 @@ def generate_hardware(base,texts,write_def):
             parts='RakeMainGear' if family.startswith('Rake') else 'DownMainGear'
             models=[uid(parts+size+'/Geometry/'+p+'.model') for p in names]
         else:
-            segments=12 if large else 4 if mini else 8
+            segments=glider_sizes[size][1]
             names=['Reefed','Filling','Canopy'] if chute else ['Blade'] if key in fixed else [f'Section{n:02}' for n in range(1,segments+1)]+['Blade','Shutter','Housing']
             models=[uid(key+'/Geometry/'+p+'.model') for p in names]
         ids=','.join(f'new("{j}")' for j in models)

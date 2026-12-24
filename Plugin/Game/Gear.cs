@@ -13,6 +13,7 @@ using Keen.VRage.Physics;
 using Keen.VRage.Physics.Components;
 using Keen.VRage.Physics.Data;
 using Keen.VRage.Physics.Queries;
+using SE2Core;
 
 namespace HaxWings.Game;
 
@@ -20,6 +21,8 @@ internal sealed partial class Actuator
 {
     volatile float steering,spin,compression;
     bool weightOnWheel;
+    int gearSamples;
+    long nextGearSample;
     void Wheels(Session s,int op,float dt,BlockSection.Ticket? ticket){
         if(ticket!=null && Interlocked.Exchange(ref ticket.RequestedLength,-1) is >=0 and <=100 and var requested){
             lengthPercent=requested;
@@ -53,7 +56,7 @@ internal sealed partial class Actuator
         if(Fraction==target)action=0;
         weightOnWheel=false;
         float loaded=spec.Fold(Fraction)>.85f?Contact(s,dt,braking):0;
-        compression=FlightMath.Advance(compression,loaded,dt,.24f);
+        compression=FlightMath.Shock(compression,loaded,dt);
         shape!.Move(Fraction,false,steering,compression);
         if(ticket!=null){
             ticket.Primary=(mode&1)!=0?0:1;
@@ -69,14 +72,41 @@ internal sealed partial class Actuator
         }
     }
 
+    // Sweep the entire tire from above its uncompressed axle. A center ray
+    // misses the leading tread at seams and hits a bump too late at speed.
+    double SweepTire(IPhysics physics,Vector3D hub,Quaternion frame,Vector3D up,Vector3D ahead,
+        out SweepQueryHit closest){
+        closest=default;
+        double depth=0,raise=.16*spec.Scale;
+        var axle=(Vector3D)frame.GetRight();
+        var query=new ColliderCastArgs{
+            Transform=new WorldTransform(hub+up*raise,frame),
+            Direction=(Vector3)(ahead-up*(raise+.004)),
+            Collider=shape!.Tread!
+        };
+        try{
+            query.IgnoredEntities.Add(Grid.Entity.DEntity);
+            query.IgnoredEntities.Add(block.Entity.DEntity);
+            using var hits=Keen.VRage.Library.Memory.Buffer.Inline4<SweepQueryHit>("HaxWings rolling tread");
+            physics.CastCollider(hits,in query,CollisionPreset.Default);
+            foreach(var hit in hits){
+                if(hit.Body==Grid.Entity.DEntity || hit.Body==block.Entity.DEntity)continue;
+                var n=(Vector3D)hit.Normal;
+                double contact=FlightMath.TireDepth(spec.TireRadius,spec.HalfTread,Vector3D.Dot(axle,n),
+                    Vector3D.Dot(hub+ahead-hit.Position,n),Vector3D.Dot(n,up));
+                if(contact>depth){depth=contact;closest=hit;}
+            }
+        }finally{query.Dispose();}
+        return depth;
+    }
+
     float Contact(Session s,float dt,bool brake){
         var data=Grid.Data;
-        if(!data.TryGet<RigidBodyMassProperties>(out var mass)||!(mass.InvMass>0)||
+        if(!(dt>0) || !data.TryGet<RigidBodyMassProperties>(out var mass)||!(mass.InvMass>0)||
             !data.TryGet<RigidBodyData>(out var rb)||s.SessionComponents.Components.OfType<IPhysics>().FirstOrDefault() is not {} physics)return 0;
-        var pose=block.Data.GetWorldTransform();
         var parent=data.GetWorldTransform();
+        var pose=block.Data.Get<RelativeTransform>()*parent;
         var up=WorldTransform.TransformDirection(new Vector3D(0,1,0),pose);
-        double limit=spec.TireRadius;
         double verticalTravel=Math.Max(.5,Vector3.Transform(Vector3.UnitY,spec.Leg(Fraction)).Y);
         int legs=Math.Max(1,Equipment.active.Values.Count(a=>a.Spec.Gear&&a.Grid==Grid&&a.Spec.Fold(a.Fraction)>.85f));
         float loaded=0;
@@ -85,27 +115,26 @@ internal sealed partial class Actuator
             var (offset,rotation)=spec.GearPose(i,Fraction,steering,compression);
             offset.Y-=compression*(float)verticalTravel*spec.Scale;
             var axle=WorldTransform.TransformDirection((Vector3D)rotation.GetRight(),pose);
-            var p=WorldTransform.Transform((Vector3D)offset,pose)+up*(.09*spec.Scale);
-            double distance=limit;
-            Vector3D ground=default,normal=default,surface=default;
-            using var hits=Keen.VRage.Library.Memory.Buffer.Inline4<SweepQueryHit>("HaxWings tire");
-            using var ray=RayCastArgs.CreateFromTo(p,p-up*(limit+.09*spec.Scale));
-            physics.CastRay(hits,in ray,CollisionPreset.Default);
-            foreach(var hit in hits){
-                if(hit.Body==block.Entity.DEntity||hit.Body==Grid.Entity.DEntity||hit.IsInsideHit())continue;
-                var n=(Vector3D)hit.Normal;
-                if(Vector3D.Dot(n,up)<.56)continue;
-                double d=(hit.Position-p).Length()-.09*spec.Scale;
-                if(d>=distance)continue;
-                ground=hit.Position;normal=n;distance=d;
-                surface=Vector3D.Zero;
-                if(s.Scene.IsEntityAlive(hit.Body)&&Entity.TryGetFromDataEntity(new DEntityContext(s.Scene,hit.Body)) is {} other &&
-                    other.Data.TryGet<RigidBodyData>(out var deck)&&other.Data.TryGet<RigidBodyMassProperties>(out var deckMass)){
-                    surface=(Vector3D)deck.GetLinearVelocityAtPoint(in deckMass,other.Data.GetWorldTransform(),in ground);
+            var hub=WorldTransform.Transform((Vector3D)offset,pose);
+            var frame=pose.Orientation*rotation;
+            double depth=SweepTire(physics,hub,frame,up,default,out var hit);
+            if(!(depth>0)){
+                // First touchdown or a gap in the pavement. A small hub can
+                // reach the surface in less than one 60 Hz frame. Retract the
+                // shock before impact without granting lift or tire friction.
+                var advance=(Vector3D)rb.GetLinearVelocityAtPoint(in mass,parent,in hub)*dt;
+                if(advance.LengthSquared()>.0004){
+                    double upcoming=SweepTire(physics,hub,frame,up,advance,out _);
+                    loaded=Math.Max(loaded,(float)Math.Min(.09,upcoming/(spec.Scale*verticalTravel)));
                 }
+                continue;
             }
-            if(distance>=limit)continue;
-            loaded=Math.Max(loaded,(float)Math.Min(.09,(limit-distance)/(spec.Scale*verticalTravel)));
+            var ground=hit.Position;
+            var normal=(Vector3D)hit.Normal;
+            var surface=Vector3D.Zero;
+            if(s.Scene.IsEntityAlive(hit.Body)&&Entity.TryGetFromDataEntity(new DEntityContext(s.Scene,hit.Body)) is {} other &&
+                other.Data.TryGet<RigidBodyData>(out var deck)&&other.Data.TryGet<RigidBodyMassProperties>(out var deckMass))
+                surface=(Vector3D)deck.GetLinearVelocityAtPoint(in deckMass,other.Data.GetWorldTransform(),in ground);
             weightOnWheel=true;
             var forward=Vector3D.Cross(normal,axle);
             if(forward.Length()<.01)continue;
@@ -115,7 +144,14 @@ internal sealed partial class Actuator
             double travel=Vector3D.Dot(velocity,forward);
             double lateral=Vector3D.Dot(velocity,right);
             double sink=Vector3D.Dot(velocity,normal);
-            var force=FlightMath.Contact(limit-distance,spec.Scale,sink,travel,lateral,brake,dt);
+            // Reserve compression for the next physics tick. Only current
+            // contact produces an impulse, so lookahead never propels a wheel.
+            var ahead=velocity*dt;
+            double predicted=depth;
+            if(ahead.LengthSquared()>.0025)
+                predicted=Math.Max(depth,SweepTire(physics,hub,frame,up,ahead,out _));
+            loaded=Math.Max(loaded,(float)Math.Min(.09,predicted/(spec.Scale*verticalTravel)));
+            var force=FlightMath.Contact(depth,spec.Scale,sink,travel,lateral,brake,dt);
             double share=dt/(legs*spec.Wheels*mass.InvMass);
             var impulse=(normal*force.Support+right*force.Side+forward*force.Longitudinal)*share;
             if(!double.IsFinite(impulse.LengthSquared()))continue;
@@ -126,6 +162,11 @@ internal sealed partial class Actuator
             ref var ptr=ref data.TryGetWritePtr<RigidBodyData>();
             if(!Unsafe.IsNullRef(ref ptr))ptr=rb;
             spin=(spin-(float)(rolling/touching*dt/spec.TireRadius))%MathF.Tau;
+            if(gearSamples<48 && Math.Abs(rolling/touching)>5 && Environment.TickCount64>=nextGearSample){
+                gearSamples++;
+                nextGearSample=Environment.TickCount64+1000;
+                Log.Write($"Rolling {spec.Size} {spec.Name} {rolling/touching*3.6:F1} km/h, {touching}/{spec.Wheels} tires, compression {loaded/.09:P0}, brake {brake}");
+            }
         }
         return loaded;
     }

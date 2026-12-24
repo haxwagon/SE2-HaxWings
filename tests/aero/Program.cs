@@ -7,15 +7,53 @@ using Keen.VRage.Library.Mathematics;
 #endif
 int count=0;
 void Check(bool ok,string what){if(!ok)throw new Exception(what);count++;}
+Check(Project(400,0,0,20,3440,1440,out var straightAhead) && straightAhead==(1720,720,false),"HUD on flight path");
+Check(Project(400,5,-2,20,3440,1440,out var toRight) && toRight==(2150,792,false),"ultrawide right descending marker");
+Check(Project(400,-30,40,20,1920,1080,out var edge) && edge.Edge && edge.X>0 && edge.X<960 && edge.Y>0 && edge.Y<540,"edge cue preserves direction");
+Check(!Project(.25,0,0,1,1920,1080,out _) && !Project(100,0,0,-10,1920,1080,out _) &&
+    !Project(100,double.NaN,0,1,1920,1080,out _),"hide stopped, behind camera and invalid velocity");
+Check(TireDepth(.1,.03,0,.12,1)==0 && TireDepth(.1,.03,0,0,.5)==0,"air and vertical obstacle rejection");
+Check(Math.Abs(TireDepth(.1,.03,0,.08,1)-.02)<1e-6,"cast projection to suspension travel");
+Check(Math.Abs(TireDepth(.1,.03,.6,.082,.8)-.02)<1e-6,"cambered contact uses tire width");
+Check(Shock(0,.09f,1f/60)==.09f && Shock(.09f,0,1f/60)>.06f,"immediate compression and damped rebound");
 Check(Force(0,5,false,70,0)==default,"vacuum");
 Check(Force(1,5,false,0,0)==default,"no airflow");
+float servo=0;
+for(int tick=0;tick<60;tick++){
+    var next=Servo(servo,.48f,1f/60);
+    Check(next>=servo&&next<=.48f&&next-servo<=2f/60+1e-6,"bounded smooth control surface");
+    servo=next;
+}
+Check(servo==.48f,"full pilot authority");
+for(int tick=0;tick<60;tick++)servo=Servo(servo,0,1f/60);
+Check(servo==0,"exact neutral unlocks telescoping");
+for(int tick=0;tick<60;tick++)servo=Servo(servo,tick%2==0?.025f:-.025f,1f/60);
+Check(Math.Abs(servo)<.004f,"filter high-frequency pilot input chatter");
 Check(Force(1,5,true,70,0).Up==0,"symmetric tail at zero");
 var normal=Force(1,5,false,70,0);
 Check(normal.Up>0 && normal.Forward<0,"level flight");
-Check(Force(1,5,false,140,0).Up==4*normal.Up,"dynamic pressure");
+Check(Force(1,5,true,140,-8).Up==4*Force(1,5,true,70,-4).Up,"dynamic pressure at fixed coefficient");
 Check(Force(1,10,false,70,0).Up==2*normal.Up,"area");
 Check(Force(1,5,true,70,10).Up<0,"tail response");
 Check(Force(1,5,false,70,-15).Up>Force(1,5,false,70,-39).Up,"stall");
+var support=new WingSupport(0,10,0,1000);
+Check(support.CoversDeficit(0,-10,0,0,1,1000),"level lift replaces missing vertical thrust in warning");
+Check(!support.CoversDeficit(0,-10,0,0,1.1,1010),"stock recovery margin");
+Check(support.CoversDeficit(0,-10,0,.11,1.1,1010),"engine plus wing support clears warning");
+Check(!support.CoversDeficit(0,-10,0,0,1,1251),"stale sample cannot silence cockpit");
+Check(!support.CoversDeficit(0,-10,0,0,1,999),"out of order sample");
+Check(!support.CoversDeficit(0,-20,0,0,1,1010),"stronger gravity");
+Check(!support.CoversDeficit(0,10,0,0,1,1010),"inverted lift");
+Check(!support.CoversDeficit(0,0,0,0,1,1010),"no gravity");
+Check(!support.CoversDeficit(-10,0,0,0,1,1010),"knife edge");
+Check(!support.CoversDeficit(6,-8,0,.19,1,1010),"bank costs vertical support");
+Check(support.CoversDeficit(6,-8,0,.21,1,1010),"bank uses available engine reserve");
+Check(!new WingSupport(double.NaN,10,0,1000).CoversDeficit(0,-10,0,0,1,1010),"invalid data");
+var falling=Force(1,5,false,0,-70,out var fallingLift);
+Check(falling.Up>0 && fallingLift.Up==0,"vertical drag cannot mask an overload");
+Check(Force(1,5,false,70,0,out var levelLift)==normal && levelLift.Up==normal.Up,"reporting lift preserves force");
+Force(1,5,false,0,0,out var stoppedLift);
+Check(stoppedLift==default,"no lift at rest");
 foreach(bool tail in new[]{false,true})
 for(int i=-180;i<=180;i++){
     double angle=i*Math.PI/180;
@@ -27,8 +65,8 @@ foreach(bool large in new[]{false,true})
 foreach(bool sweep in new[]{false,true}){
     double last=0;
     for(int i=0;i<=100;i++){
-        var right=Enumerable.Range(0,large?13:9).Select(j=>Panel(large,sweep,1,j,i/100d)).ToArray();
-        var left=Enumerable.Range(0,large?13:9).Select(j=>Panel(large,sweep,-1,j,i/100d)).ToArray();
+        var right=Enumerable.Range(0,large?21:13).Select(j=>Panel(large,sweep,1,j,i/100d)).ToArray();
+        var left=Enumerable.Range(0,large?21:13).Select(j=>Panel(large,sweep,-1,j,i/100d)).ToArray();
         double area=right.Sum(r=>r.Area);
         Check(area>=last,"deployed area monotonically increases");
         Check(right[0].Area==0&&right[0].Span==.5,"housing footprint");
@@ -55,7 +93,58 @@ Check(DeviceState.Read("frame"+state.Encode())==state,"save restore");
 Check(DeviceState.Read("frame|HaxWings1=NaN,0,0,0")==null,"invalid stroke");
 Check(DeviceState.Strip("frame"+state.Encode())=="frame","strip blueprint state");
 #if SE2
+FlightChecks.Run(Check);
 Check(Hardware.All.Count==58,"active hardware count");
+// Balance the exposed body and neutral blade areas. Project
+// onto world up for level travel so that drag is never counted as lift.
+double SupportSpeed(string family,string size,double kg,double degrees,double density=.87,double stroke=1,int pairs=1){
+    var item=Hardware.All.Single(h=>h.Value.Name==family && h.Value.Size==size);
+    var wing=item.Value;
+    double bodyArea=0, bladeArea=0;
+    if(wing.Glider){
+        for(int j=1;j<=wing.Sections;j++){
+            bodyArea+=wing.Panel(j,(float)stroke).Area;
+            bladeArea+=wing.BladeArea(j,(float)stroke);
+        }
+    }else{
+        bodyArea=Profile.All[item.Key].Area;
+        bladeArea=wing.BladeDepth*wing.BladeSpan;
+    }
+    double a=degrees*Math.PI/180,u=Math.Cos(a),v=-Math.Sin(a);
+    double Vertical(double area,bool symmetric,double speed){
+        var f=Force(density,area,symmetric,u*speed,v*speed);
+        return f.Up*u-f.Forward*v;
+    }
+    if(bodyArea+bladeArea==0)return double.PositiveInfinity;
+    double lo=0,hi=200;
+    for(int i=0;i<48;i++){
+        double speed=(lo+hi)*.5;
+        double pair=2*pairs*(Vertical(bodyArea,false,speed)+Vertical(bladeArea,true,speed));
+        if(pair<kg*9.81)lo=speed;else hi=speed;
+    }
+    return hi*3.6;
+}
+double straight=SupportSpeed("Straight","medium",5000,8);
+Check(straight is >54 and <63,"5 t on two medium panels");
+double levelSpeed=SupportSpeed("Straight","medium",5000,0);
+Check(levelSpeed is >75 and <90,"camber helps but rotation still matters");
+double heavier=SupportSpeed("Straight","medium",10000,8);
+Check(heavier>straight*Math.Sqrt(2),"weight and fading camber");
+Check(Math.Abs(SupportSpeed("Straight","medium",5000,8,.87/2)-heavier)<1e-6,"half density matches double weight");
+Console.WriteLine($"Level / 5 degrees, medium straight pair: {levelSpeed:F2} / {SupportSpeed("Straight","medium",5000,5):F2} km/h");
+foreach(var family in new[]{"Straight","TipL","SweepL","GlideL","DeltaL"}){
+    double small=SupportSpeed(family,"small",5000,8),medium=SupportSpeed(family,"medium",5000,8),large=SupportSpeed(family,"large",5000,8);
+    Check(large>0 && large<medium && medium<small && double.IsFinite(small),"larger wings support weight sooner");
+    Check(medium*Math.Sqrt(1.1)<=100,"medium pair supports 5 t plus cockpit recovery margin");
+    double twoPairs=SupportSpeed(family,"medium",10000,8,pairs:2);
+    Check(twoPairs<=100 && Math.Abs(twoPairs-medium)<1e-6,"two medium pairs support 10 t");
+    Check(SupportSpeed(family,"large",20000,8)<=100,"large pair supports 20 t");
+    if(family is "GlideL" or "DeltaL"){
+        Check(double.IsPositiveInfinity(SupportSpeed(family,"large",5000,8,stroke:0)),"stowed cannot support weight");
+        Check(SupportSpeed(family,"large",5000,8,stroke:.6)>large,"partial extension needs more speed");
+    }
+    Console.WriteLine($"{family} pair at 5 t, 8 degrees, km/h: {small:F1} / {medium:F1} / {large:F1}. 20 t large: {SupportSpeed(family,"large",20000,8):F1}");
+}
 var rolling=Contact(.033,1,0,30,-6,false,1d/60);
 Check(rolling.Support>9&&rolling.Support<11&&rolling.Side>0&&rolling.Longitudinal<0,"rolling spring support and friction");
 Check(Contact(.033,1,0,30,0,true,1d/60).Longitudinal<rolling.Longitudinal,"brake torque");
@@ -123,6 +212,44 @@ foreach(var device in Hardware.All.Values){
             Check(Math.Abs(change.Y+device.Scale*Device.Travel*Math.Cos(Math.PI/6))<.0001,"angled wheel contact");
         }else Check(Math.Abs(finish.Y-device.TireRadius-(.125-1.25*device.Scale))<.0001,"upright ground clearance");
         Check(device.Hub(1,.08f).Y>finish.Y,"live shock travel");
+        foreach(float setting in new[]{shortStroke,device.LowerLimit(50),1f})
+        foreach(float yaw in new[]{0f,.42f,-.42f}){
+            for(int link=8;link<=9;link++){
+                Vector3? lastPoint=null;
+                for(int q=0;q<=900;q++){
+                    float shock=q/10000f;
+                    var pose=device.GearPose(device.Wheels+link,setting,yaw,shock);
+                    var tip=pose.Offset+Vector3.Transform(Vector3.UnitY*.077f*device.Scale,pose.Rotation);
+                    Check(float.IsFinite(tip.LengthSquared()),$"{device.Name} {device.Size} finite shock at {shock}");
+                    if(lastPoint is {} prior)Check((prior-tip).Length()<.001f,$"{device.Name} {device.Size} shock flip at {shock}");
+                    lastPoint=tip;
+                }
+            }
+        }
+        // All moving rigid parts must clear the road throughout the spring
+        // stroke. A protruding axle would catch even with a free-rolling tread.
+        foreach(float compression in new[]{0f,.035f,.065f,.09f}){
+            double runway=device.Hub(1,compression).Y-device.TireRadius;
+            for(int part=0;part<device.Parts;part++){
+                var pose=device.GearPose(part,1,0,compression);
+                var hull=part<device.Wheels?device.TireEnvelope(device.HubRadius):device.Hull(part);
+                double gap=hull.Min(p=>(pose.Offset+Vector3.Transform(p,pose.Rotation)).Y)-runway;
+                Check(gap>.008,$"{device.Name} {device.Size} part {part} rigid road clearance {gap}");
+            }
+        }
+        // Single supported share of aircraft mass at 60 Hz. Step the normal
+        // load from 1 g to 2.2 g and apply a 300 kN thrust ramp on 7.53 t.
+        double sinkRate=0,depth=.0327*device.Scale,speed=0;
+        for(int tick=0;tick<240;tick++){
+            double dt=1d/60,load=tick is >=15 and <120?2.2*9.81:9.81;
+            var reaction=Contact(depth,device.Scale,sinkRate,speed,0,false,dt);
+            Check(reaction.Longitudinal<=0 && Math.Abs(reaction.Longitudinal)<=.012*reaction.Support+.0001,"rolling resistance bounded by load");
+            sinkRate+=(reaction.Support-load)*dt;
+            speed+=((tick<120?300000d/7533:0)+reaction.Longitudinal)*dt;
+            depth-=sinkRate*dt;
+            Check(depth>0 && depth<.09*device.Scale*(device.SwingOut?.866:1),"suspension within stroke at 2.2g");
+        }
+        Check(speed>77 && Math.Abs(depth/device.Scale-.0327)<.0001,"high-speed run and settled rebound");
         Check(device.Parts==(device.Wheels+device.LegParts+(device.FixedGear?0:device.Raked?4:2)),"paired doors only on retractables");
         for(int k=0;k<=100;k++){
             float t=k/100f;
@@ -222,6 +349,33 @@ foreach(var device in Hardware.All.Values){
         }
     }
     if(device.Glider){
+        var limits=new WingLimits(0,device.SpanMm);
+        Check(device.LengthMetres(.18f)==0&&device.LengthMetres(1)==device.SpanMm/1000f,"distance excludes shutters");
+        for(int mm=0;mm<=device.SpanMm;mm++)
+            Check(device.LengthMetres(device.StrokeAt(mm))==mm/1000f,"span and stroke round trip");
+        limits=limits.Edit(1200,2500,device.SpanMm);
+        var saved=new DeviceState(.8f,1,0,4,Limits:limits);
+        Check(DeviceState.Read(saved.Encode())==saved,"save flight limits");
+        Check(DeviceState.Read("|HaxWings2=1,0,0,0")?.Limits==null,"legacy wings default to full range");
+        Check(DeviceState.Read("|HaxWings2=1,0,0,0,100,2000,1000")==null,"reject crossed saved limits");
+        Check(device.LengthMetres(device.Destination(limits,0,0))==1.2f,"minimum edit drives out");
+        Check(device.LengthMetres(device.Destination(limits,1,0))==2.5f,"maximum edit drives in");
+        Check(device.Destination(limits,device.StrokeAt(1600),0)==device.StrokeAt(1600),"no motion inside bounds");
+        Check(device.LengthMetres(device.Destination(limits,1,-1))==1.2f,"high speed retract to minimum");
+        Check(device.LengthMetres(device.Destination(limits,0,1))==2.5f,"low speed extend to maximum");
+        Check(limits.Edit(3000,-1,device.SpanMm)==new WingLimits(2500,2500),"minimum capped at maximum");
+        Check(limits.Edit(-1,0,device.SpanMm)==new WingLimits(1200,1200),"maximum capped at minimum");
+        for(int i=0;i<=100;i++){
+            float stroke=i/100f;
+            foreach(int direction in new[]{-1,1}){
+                var blade=device.Pose(device.Sections,stroke,direction*device.SurfaceLimit(stroke));
+                foreach(var vertex in device.Hull(device.Sections)){
+                    var point=blade.Offset+Vector3.Transform(vertex,blade.Rotation);
+                    if((point.X-.125)*device.Side<.25)
+                        Check(Math.Abs(point.Y-.125)<.204,"partly exposed surface clears wing case");
+                }
+            }
+        }
         var walls=device.CaseWalls().ToArray();
         Check(walls.Length==5,"five live housing walls");
         var back=walls.Last();

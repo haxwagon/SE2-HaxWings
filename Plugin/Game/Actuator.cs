@@ -36,6 +36,8 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
     internal float Surface=>steering;
     internal int ToolbarCommand;
     int action,altitude,mode,lengthPercent=100;
+    WingLimits limits=new(0,spec.SpanMm);
+    internal bool Ready=>loaded;
     bool loaded;
     long last;
     WingCollider? shape;
@@ -62,20 +64,14 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
     float Deflection(){
         if(!Grid.Data.TryGet<ControlData>(out var input)||!Grid.Data.TryGet<RigidBodyMassProperties>(out var mass))return Device.Mix(default,default,mode);
         var pose=block.Data.Get<RelativeTransform>();
-        var up=pose.Orientation.GetUp();
-        var arm=pose.Position+Vector3.Transform(new Vector3(.125f+(spec.Glider?spec.Side*(spec.Sections+1)*.213f:0),.125f,.125f+spec.Hinge+spec.BladeDepth*.5f),pose.Orientation)-mass.CenterOfMass;
         // Downward trailing edge increases lift. Project the requested torque
         // onto this surface's torque axis, including vertical and inverted tails.
-        var torque=Vector3.Cross(arm,up);
-        var command=input.Rotation;
-        if(mode is >=1 and <=3 && Grid.Data.TryGet<ControlReferenceOrientation>(out var reference)){
-            var inverse=Quaternion.Conjugate(reference.Orientation);
-            command=Vector3.Transform(command,inverse);
-            torque=Vector3.Transform(torque,inverse);
-        }
-        return Device.Mix(torque,command,mode);
+        var torque=spec.ControlTorque(pose.Position,pose.Orientation,mass.CenterOfMass,Fraction);
+        return Device.PilotMix(torque,input.Rotation,mode,
+            Grid.Data.TryGet<ControlReferenceOrientation>(out var reference)?reference.Orientation:null);
     }
-    void Publish()=>DeviceSave.Publish(block.Entity,new(Fraction,action,altitude,mode,LengthPercent:lengthPercent));
+    void Publish()=>DeviceSave.Publish(block.Entity,new(Fraction,action,altitude,mode,LengthPercent:lengthPercent,
+        Limits:spec.Glider?limits:null));
     public void Simulate(Session session,long time,BlockSection.Ticket? ticket){
         if(!Prepare(session)){if(ticket!=null)ticket.State="Waiting for a completed block and grid physics.";return;}
         if(!loaded){
@@ -83,6 +79,7 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
                 float restored=spec.SavedStroke(state);
                 if(!spec.Chute&&!shape!.Move(restored,false))return;
                 Fraction=restored;action=state.Action;altitude=state.Altitude;mode=state.Mode;lengthPercent=state.LengthPercent;
+                if(spec.Glider&&state.Limits is {} saved&&saved.MaxMm<=spec.SpanMm)limits=saved;
             }
             loaded=true;
         }
@@ -97,6 +94,16 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
         }else if(spec.Chute){
             Parachute(session,time,dt,op,ticket);
         }else{
+            if(spec.Glider&&ticket!=null){
+                int lo=Interlocked.Exchange(ref ticket.RequestMin,-1);
+                int hi=Interlocked.Exchange(ref ticket.RequestMax,-1);
+                if(lo>=0||hi>=0){
+                    limits=limits.Edit(lo,hi,spec.SpanMm);
+                    float nearest=spec.Destination(limits,Fraction,0);
+                    if(nearest!=Fraction){action=nearest>Fraction?-1:1;message="";}
+                }
+                ticket.MinMm=limits.MinMm;ticket.MaxMm=limits.MaxMm;
+            }
             if(op is >=20 and <=26)mode=op-20;
             else if(spec.Glider&&op is >=1 and <=5){
                 action=op is 1 or 4?1:op==2?0:-1;
@@ -105,13 +112,15 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
                     d.action=action;d.message="";d.Publish();
                 }
             }
-            float target=action>0?1:action<0?0:Fraction;
-            bool live=!spec.Glider||Fraction==1&&action>=0;
-            float wanted=live&&block.Functional?Deflection()*.48f:0;
-            float turn=FlightMath.Advance(steering,wanted,dt,.5f);
+            // A stopped or obstructed drive holds its accepted pose, even
+            // during correction. A fresh command uses the configured stops.
+            float target=action==0?Fraction:spec.Destination(limits,Fraction,action);
+            float range=target==Fraction?spec.SurfaceLimit(Fraction):0;
+            float wanted=range>0&&block.Functional?Deflection()*range:0;
+            float turn=Airfoil.Servo(steering,wanted,dt);
             // Return the trailing edge to neutral before sliding panels together.
             float next=spec.Glider&&block.Functional&&steering==0?
-                FlightMath.Advance(Fraction,target,dt,spec.Large?4:spec.Mini?1.65f:2.5f):Fraction;
+                FlightMath.Advance(Fraction,target,dt,spec.Large?6.5f:spec.Mini?2.5f:4):Fraction;
             if(next!=Fraction||turn!=steering){
                 if(shape!.Move(next,true,turn)){
                     Fraction=next;steering=turn;
@@ -122,9 +131,13 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
             }
             if(Fraction==target)action=0;
             if(ticket!=null){
-                var state=spec.Glider?$"{spec.Extension(Fraction):P0} extended · {Enumerable.Range(1,spec.Sections).Sum(i=>spec.Panel(i,Fraction).Area+spec.BladeArea(i,Fraction)):F1} m²\n":"";
-                ticket.Primary=mode;ticket.Motion=action>0?0:action<0?2:Fraction==1?0:Fraction==0?2:1;
-                ticket.State=state+$"{modes[mode]} · {steering*57.296f:F1}°   "+(block.Functional?message:"Check power and On/Off");
+                var state=spec.Glider?$"{spec.LengthMetres(Fraction):0.###} m extended · {Enumerable.Range(1,spec.Sections).Sum(i=>spec.Panel(i,Fraction).Area+spec.BladeArea(i,Fraction)):F1} m²\n":"";
+                ticket.Primary=mode;ticket.Motion=target>Fraction?0:target<Fraction?2:
+                    Fraction==spec.StrokeAt(limits.MaxMm)?0:Fraction==spec.StrokeAt(limits.MinMm)?2:1;
+                float root=spec.BladeTurn(1,Fraction,steering)*57.296f;
+                float tip=spec.BladeTurn(spec.Sections,Fraction,steering)*57.296f;
+                string angle=Math.Abs(root-tip)<.05f?$"{root:F1}°":$"root {root:F1}° · tip {tip:F1}°";
+                ticket.State=state+$"{modes[mode]} · {angle}   "+(block.Functional?message:"Check power and On/Off");
             }
         }
         Publish();

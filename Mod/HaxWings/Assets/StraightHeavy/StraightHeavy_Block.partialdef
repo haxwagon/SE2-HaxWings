@@ -1,0 +1,37 @@
+{
+  "$Bundles": {
+    "System.Runtime": "1.0.0.0",
+    "VRage": "4.1.1.97",
+    "Game2": "4.1.1.97"
+  },
+  "$Type": "VRage:Keen.VRage.ContentPipeline.Definitions.PartialDefinitionDiff",
+  "$Value": {
+    "BaseDefinition": "794c5233-6a1c-4932-b37c-03a0e539d069",
+    "PartialDefinitionKind": "Copy",
+    "Manipulator": {
+      "Guid": "904956fc-2ec8-5374-a6c9-d72b411c2f6c",
+      "UIData": {
+        "Name": "HaxWings_StraightHeavy",
+        "Icon": "{G}1a88a32d-8ba0-55a5-926a-a57053765773"
+      },
+      "BlockKind": "91921db7-b5fb-5fae-af8d-54ebaef63a35",
+      "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b",
+      "Recipe": "1639a863-106d-4007-82a4-c52d4df8505c",
+      "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
+      "PCU": 30,
+      "ConsumedResource": {
+        "Type": "bcded093-f5c0-4997-af3a-a6fbd853ad66",
+        "Amount": 1
+      },
+      "ConsumptionPriority": {
+        "Priority": 9
+      },
+      "MountPointGeneratorSettings": {
+        "Directions": "Up, Down, Forward, Backward, Left, Right"
+      },
+      "PlacerDefinition": "af5b60ee-97ff-5e2b-be06-cbead1148ba0"
+    },
+    "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockDefinition",
+    "PriorityOverride": false
+  }
+}

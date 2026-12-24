@@ -67,7 +67,7 @@ def build(key,span,chord,ratio,side,lod,lip=None):
             # Recess for the round hinge nose. Leave the upper and lower skins
             # continuous right up to a narrow seam on both faces.
             left,right=i,n+i
-            radius=.042 if key.startswith('Section') else .037 if key.endswith('Mini') else .073
+            radius=.042 if key.startswith('Section') else .073
             for k in range(1,13):
                 a=pi*k/12
                 if k<12:
@@ -95,8 +95,9 @@ def build(key,span,chord,ratio,side,lod,lip=None):
         # Inlaid spar cap, root fasteners, chevrons and a contrasting tip band.
         panel(D,.007,.993,.256,.514,sign*.24)
         panel(C,.012,.988,.271,.286,sign*.241)
-        for i in range(3 if span>1 else 2):
-            step=.96/(3 if span>1 else 2)
+        bays=6 if span>=4 else 3 if span>1 else 2
+        for i in range(bays):
+            step=.96/bays
             l=.02+i*step;r=l+step-.009
             panel(W,l,r,.299,.5,sign*.241)
             if lod==0:
@@ -119,8 +120,9 @@ def build(key,span,chord,ratio,side,lod,lip=None):
 # Keep the original leading edge and trim the rear spar to a straight hinge.
 def export_surface(folder,name,span,chord,height,z,ratio=1,side=0,static=False):
     levels=[]
-    for lod in (0,2):
+    for lod in ((0,1,2) if name=='TailHeavy' else (0,2)):
         (v,f,m),[(_,hull)]=build(name,span,chord,ratio,side,lod,.07)
+        if lod==1:m=[W if color==C else color for color in m]
         q=.125 if static else 0
         levels.append(([(x-.125+q,y+.125-z-q,(a-.125)*height+q) for x,y,a in v],f,m))
         if not lod:bounds=[(x,y*height,b+z) for x,y,b in hull]
@@ -155,16 +157,17 @@ def surface(folder,span,depth,radius):
 
 for key,family,title,size,span,chord,ratio,side in designs():
     if '--hardware' in sys.argv or '--gear' in sys.argv:break
-    if '--mini' in sys.argv and size!='Mini':continue
+    if '--tail' in sys.argv and family!='Tail':continue
+    if '--mini' in sys.argv or ('--heavy' in sys.argv and size!='Heavy'):continue
     folder=sdk.assets/key/'Geometry'
     folder.mkdir(exist_ok=True);sdk.metadata(folder)
     depth=chord*(.16 if ratio==.5 else .23)
     body=chord-depth-.003
     taper=max(.19,(chord*(2*ratio-1)-depth-.003)/body)
-    height=.5 if size=='Mini' else 1
+    height=1
     mesh=export_surface(folder,key,span,body,height,(body-chord)*.5,(taper+1)/2,side,True)
     blade=surface(folder,span-.006,depth,.069*height)
     icon(folder.parent/(key+'_Icon.png'),[(mesh,-.125,-.125,-.125,0),(blade,0,(chord-depth)*.5,0,0)])
 
 from flight_models import export
-export(build,icon,surface)
+if '--tail' not in sys.argv:export(build,icon,surface)

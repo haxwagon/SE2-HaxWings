@@ -96,6 +96,7 @@ internal sealed class WingCollider
     readonly ICompoundCollider compound;
     readonly List<IPhysicsCollider> owned=new();
     readonly IPhysicsCollider[] shapes;
+    internal IPhysicsCollider? Tread {get;}
     readonly uint[] ids;
     readonly Instance[] updates;
     bool bound,disposed,direct;
@@ -120,10 +121,12 @@ internal sealed class WingCollider
                 foreach(var wall in spec.CaseWalls())compound.AddSubCollider(new Instance(Hull(wall)));
             }else compound.AddSubCollider(new Instance(original));
             var templates=new Dictionary<Guid,IPhysicsCollider>();
+            if(spec.Gear)Tread=Hull(spec.TireEnvelope(spec.TireRadius));
             shapes=new IPhysicsCollider[spec.Parts];
             for(int i=0;i<shapes.Length;i++){
                 if(!templates.TryGetValue(spec.Model(i),out var collider))
-                    templates[spec.Model(i)]=collider=Hull(spec.Hull(i));
+                    templates[spec.Model(i)]=collider=Hull(spec.Gear && i<spec.Wheels
+                        ? spec.TireEnvelope(spec.HubRadius) : spec.Hull(i));
                 shapes[i]=collider;
             }
             ids=new uint[spec.Parts];updates=new Instance[spec.Parts];
@@ -158,10 +161,12 @@ internal sealed class WingCollider
         var p=spec.Pose(i,fraction,steering,compression);
         return new(shapes[i],p.Offset,p.Rotation);
     }
-    bool Clear(int i,Instance at,WorldTransform parent){
+    bool Clear(int i,Instance at,WorldTransform parent,bool deploying){
         var transform=new WorldTransform(WorldTransform.Transform((Vector3D)at.Translation,parent),parent.Orientation*at.Orientation);
         using var hits=Keen.VRage.Library.Memory.Buffer.Inline4<NearestQueryHit>("HaxWings leaf");
-        using var query=new ColliderQueryArgs{Collider=shapes[i],Transform=transform,MaxDistance=0};
+        // Keep the whole tire for the folding clearance check. Steering a
+        // loaded truck must still be possible with its tread on the runway.
+        using var query=new ColliderQueryArgs{Collider=deploying&&spec.Gear&&i<spec.Wheels?Tread!:shapes[i],Transform=transform,MaxDistance=0};
         world.QueryCollider(hits,in query,CollisionPreset.Default);
         foreach(var hit in hits){
             if(hit.SeparatingDistance>0||hit.Body==block.Entity.DEntity)continue;
@@ -190,7 +195,7 @@ internal sealed class WingCollider
                     stop=spec.Obstruction(Fraction+(next-Fraction)*(k-1)/steps,Fraction+(next-Fraction)*k/steps,(i,f)=>{
                         if(!spec.Gear&&next==Fraction&&(i<spec.Sections||spec.Shutter(i)))return true;
                         if(spec.Gear&&next==Fraction&&i>=spec.Wheels&&i!=spec.Wheels+2&&i!=spec.Wheels+8&&i!=spec.Wheels+9)return true;
-                        return Clear(i,At(i,f,turn,compression),parent);
+                        return Clear(i,At(i,f,turn,compression),parent,next!=Fraction);
                     });
                 }
                 if(stop>=0){

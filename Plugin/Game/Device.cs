@@ -12,10 +12,20 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
     public Guid Housing=>Models[^1];
     public bool Shutter(int i)=>Glider&&i>=2*Sections;
     const float DoorPhase=.18f;
+    // Outboard skin edge minus the 250 mm half-case. The shutters and the
+    // first 12 mm of internal panel travel do not contribute to exposed span.
+    public int SpanMm=>Glider?Sections*426-12:0;
+    public float LengthMetres(float t)=>MathF.Round(Math.Max(0,Sections*426*Extension(t)-12))/1000f;
+    public float StrokeAt(int mm)=>mm<=0?0:mm>=SpanMm?1:
+        DoorPhase+(1-DoorPhase)*(mm+12)/(Sections*426);
+    public float Destination(WingLimits limits,float stroke,int order){
+        float lo=StrokeAt(limits.MinMm),hi=StrokeAt(limits.MaxMm);
+        return order>0?hi:order<0?lo:Math.Clamp(stroke,lo,hi);
+    }
     public float Extension(float t)=>Glider?Math.Clamp((t-DoorPhase)/(1-DoorPhase),0,1):t;
     public int Parts=>Gear?Wheels+LegParts+Doors:Glider?2*Sections+2:1;
     public Guid Model(int i)=>Models[Gear?GearModel(i):Shutter(i)?Sections+1:Glider?Math.Min(i,Sections):i];
-    public string Size=>Mini?"small":Large?"large":"medium";
+    public string Size=>Large?"large":Mini||Chute?"small":"medium";
     public string? Mate=>Name switch{
         "GlideL" or "GlideR" or "DeltaL" or "DeltaR" or "TipL" or "TipR" or "SweepL" or "SweepR"
             =>Name[..^1]+(Side<0?"R":"L"),
@@ -23,10 +33,21 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
         "RakeLeftGear" or "SideLeftGear"=>Name.Replace("Left","Main"),
         _=>null
     };
-    public float Chord=>Glider?(Large?2.5f:Mini?1:1.5f):Mini?.5f:Large&&Name!="Tail"?2:1;
+    public float Chord=>Glider?(Large?4:Mini?1.5f:2.5f):Name=="Tail"?(Large?2:1):Large?4:Mini?1:2;
     public float BladeDepth=>Chord*(Glider?.177f:Name.StartsWith("Sweep",StringComparison.Ordinal)?.16f:.23f);
-    public float BladeSpan=>Glider?.422f:(Mini?.5f:Large?(Name=="Tail"?2:2.5f):1)-.006f;
+    public float BladeSpan=>Glider?.422f:(Mini?1:Name=="Tail"?(Large?4:2):Large?5:2.5f)-.006f;
     public int NoseSegments=>BladeDepth>.4f?6:10;
+    // SE2 stores (Pitch, Yaw, RollRight - RollLeft) in ControlData, already
+    // in grid space. CockpitInputHandler negates all three for the gyro target.
+    public static float PilotMix(Vector3 torque,Vector3 raw,int mode,Quaternion? reference=null){
+        var command=-raw;
+        if(mode is >=1 and <=3&&reference is {} cockpit){
+            var inverse=Quaternion.Conjugate(cockpit);
+            command=Vector3.Transform(command,inverse);
+            torque=Vector3.Transform(torque,inverse);
+        }
+        return Mix(torque,command,mode);
+    }
     public static float Mix(Vector3 torque,Vector3 command,int mode){
         if(mode==4)return 0;
         float norm=Math.Max(.3f,torque.Length());
@@ -37,6 +58,27 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
         return Math.Clamp(trim+input/norm,-1f,1f);
     }
     public float Hinge=>Glider?Chord*(.37f-.177f*.5f):Chord*.5f-BladeDepth;
+    public float SurfaceLimit(float stroke){
+        if(!Glider)return .48f;
+        float span=LengthMetres(stroke);
+        if(span==0)return 0;
+        return .48f*Math.Min(span/.25f,1);
+    }
+    public float BladeTurn(int stage,float stroke,float turn){
+        if(!Glider)return turn;
+        // The innermost blade overlaps the case by 10 mm even at full span.
+        // Keep the whole stack within the aperture while nested. Once the
+        // 422 mm blades separate on 426 mm centers the others can turn freely.
+        float clear=MathF.Asin(MathF.Min(1,.15f/BladeDepth));
+        float free=stage==1?0:Math.Clamp((Extension(stroke)*.426f-.422f)/.004f,0,1);
+        float limited=Math.Clamp(turn,-clear,clear);
+        return limited+(turn-limited)*free;
+    }
+    public Vector3 ControlTorque(Vector3 position,Quaternion orientation,Vector3 com,float stroke){
+        float x=Glider?Side*(.25f+LengthMetres(stroke)*.5f):0;
+        var arm=position+Vector3.Transform(new Vector3(.125f+x,.125f,.125f+Hinge+BladeDepth*.25f),orientation)-com;
+        return Vector3.Cross(arm,Vector3.Transform(Vector3.UnitY,orientation));
+    }
     public double BladeArea(int stage,float t){
         t=Extension(t);
         double outboard=(stage*.426+.025)*t+.422*.5-.25;
@@ -56,6 +98,7 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
             var s=Panel(i+1,t);
             return (Origin+new Vector3((float)s.Offset,0,(float)s.Sweep),Quaternion.Identity);
         }
+        steering=BladeTurn(i-Sections+1,t,steering);
         t=Extension(t);
         float x=Glider?Side*((i-Sections+1)*.426f+.025f)*t:0;
         var q=Quaternion.CreateFromAxisAngle(Vector3.UnitX,steering);
@@ -89,7 +132,7 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
             yield break;
         }
         if(i>=Sections){
-            float r=Glider?.038f:Mini?.0345f:.069f;
+            float r=Glider?.038f:.069f;
             foreach(float sign in new[]{-1f,1f}){
                 float x=sign*BladeSpan*.5f;
                 yield return new(x,.006f,BladeDepth*.5f);

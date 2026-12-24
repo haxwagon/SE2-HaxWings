@@ -20,6 +20,16 @@ internal sealed partial record Device
     public float WidthFactor=>Raked?(Mini?.75f:.5f):1;
     public float CaseFactor=>Raked?WidthFactor:Mini?1.5f:1;
     public float TireRadius=>Scale*WidthFactor*(Large?.158f:.175f);
+    // The unpowered rigid compound has no rolling degree of freedom. Only
+    // the inner hub is rigid. The tread is handled by the suspension sweep.
+    public float HubRadius=>TireRadius*.64f;
+    public float HalfTread=>.042f*WidthFactor*Scale;
+    public IEnumerable<Vector3> TireEnvelope(float radius){
+        foreach(float side in new[]{-1f,1f})for(int k=0;k<32;k++){
+            float a=k*MathF.Tau/32;
+            yield return new Vector3(side*HalfTread,radius*MathF.Cos(a),radius*MathF.Sin(a));
+        }
+    }
     public const float SteeringLimit=.959931f;
     public float Steering(float input,float speed,int mode)=>Steers(mode)?
         Math.Clamp(input,-1,1)*SteeringLimit*Math.Clamp(7/Math.Max(7,Math.Abs(speed)),.12f,1):0;
@@ -143,13 +153,19 @@ internal sealed partial record Device
             length=.185f;
         }else{
             var aft=Vector3.Transform(Vector3.UnitZ,leg*heading);
-            a1=head+axis*((Raked?.56f:.47f)+slide)+aft*(.054f*k);
+            // Leave at least .02 of pin separation at full compression.
+            // On small legs the former upper mount crossed the hub pin
+            // during taxi, reversing the knee and its rigid collider.
+            float upper=Raked?(Mini?.535f:.56f):(Mini?.39f:.47f);
+            a1=head+axis*(upper+slide)+aft*(.054f*k);
             a2=hub-axis*(Mini?.20f*k:.065f)+aft*(.054f*k);
             normal=Vector3.Transform(Vector3.UnitX,leg*heading);
             length=.154f;
         }
         var line=a2-a1;
-        var bend=Vector3.Cross(line,normal);
+        // The shock pins slide on the leg axis. Its direction remains
+        // defined independent of separation, steering, and extension.
+        var bend=Vector3.Cross(stage<8?line:axis,normal);
         var knee=(a1+a2)*.5f+bend*(MathF.Sqrt(Math.Max(0,length*length-line.LengthSquared()*.25f))/bend.Length());
         var a=stage%2==0?a1:knee;
         var b2=stage%2==0?knee:a2;

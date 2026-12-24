@@ -1,5 +1,6 @@
 """Local part meshes use the same origins as the moving collision hulls."""
 from equipment import hardware
+from definitions import glider_sizes
 from math import pi,sin,cos
 import sdk
 W,G,D,Y,C,L='PaintedMetalColorable','PaintedMetalGrey','PaintedMetalDarker','PaintedMetalYellow','BrushedMetal','EmissiveWhite'
@@ -185,6 +186,7 @@ def export(build,icon,surface):
     for key,kind,title,info,size in hardware():
         import sys
         if '--mini' in sys.argv and size!='Mini':continue
+        if '--heavy' in sys.argv and size!='Heavy':continue
         if '--airfoils' in sys.argv and kind.endswith('Gear'):continue
         if '--gear' in sys.argv and not kind.endswith('Gear'):continue
         if '--large-only' in sys.argv and size!='Large':continue
@@ -196,7 +198,7 @@ def export(build,icon,surface):
         folder.mkdir(exist_ok=True);sdk.metadata(folder)
         def foil(name,w,d,h,center=None,ratio=1,side=0):
             levels=[]
-            for lod in ((0,1,2) if name=='Section07' and not large and kind.startswith('Delta') else (0,2)):
+            for lod in ((0,1,2) if name=='Section07' and size=='Small' and kind.startswith('Delta') else (0,2)):
                 (v,f,m),[(_,hull)]=build(name,w,d,ratio,side,lod,.039/h if name.startswith("Section") else None)
                 if lod==1:m=[W if color==C else color for color in m]
                 x,y,z=center or (0,0,0)
@@ -222,8 +224,7 @@ def export(build,icon,surface):
         else:
             # Nested sections share a straight aft hinge. The swept variant
             # progressively shortens the leading edge toward the wing tip.
-            d=2.5 if large else 1 if size=='Mini' else 1.5
-            count=12 if large else 4 if size=='Mini' else 8
+            d,count=glider_sizes[size]
             s=-1 if kind.endswith('L') else 1
             delta=kind.startswith('Delta')
             main=cassette(folder,key,d,s)

@@ -15,12 +15,17 @@ def asset(rel,data=None,items=None):
     write(Path(str(path)+'.meta'),doc('VRage:Keen.VRage.ContentPipeline.Metafiles.MetaData',
         {'AssetID':uid(rel or 'Assets'),'InternalItems':items or []}))
 
+# Keys are persistent save IDs. The original Large keeps its geometry as Medium.
+wing_tiers={'Small':'Small','Large':'Medium','Heavy':'Large'}
+glider_sizes={'Small':(1.5,8),'Large':(2.5,12),'Heavy':(4,20)}
+
 def designs():
     for family,title,ratio,side in [('Straight','Straight',1,0),('TipL','Clipped left',.75,-1),
         ('TipR','Clipped right',.75,1),('SweepL','Swept left',.5,-1),('SweepR','Swept right',.5,1),
         ('Tail','Stabilizer',1,0)]:
-        for size in ['Small','Large','Mini']:
-            span,chord=(.5,.5) if size=='Mini' else (1,1) if size=='Small' else ((2,1) if family=='Tail' else (2.5,2))
+        for size in wing_tiers:
+            planforms=[(1,1),(2,1),(4,2)] if family=='Tail' else [(1,1),(2.5,2),(5,4)]
+            span,chord=planforms[list(wing_tiers).index(size)]
             yield family+size,family,title,size,span,chord,ratio,side
 
 def generate(sdk):
@@ -32,7 +37,7 @@ def generate(sdk):
     texts={'HaxWingsGroup':'HaxWings · Atmospheric wings'}
     asset('',items=[{'$Type':'VRage:Keen.VRage.ContentPipeline.Definitions.DefinitionSetItem','DefinitionSetName':'World'}])
     place=read(base/'Blocks/SolarPanel/SolarPanel_PlacementDefinition.def')
-    # The original Small asset keys remain stable in saves. They now occupy the medium slot.
+    # Wing and gear placement use mirror overrides for all three size groups.
     write_def('WingSymmetry.def',place['$Type'].replace('PlacementDefinitionObjectBuilder','PlacementDefinition+BlockSymmetriesDefinitionObjectBuilder'),
         XAxis=dict(X=0,Y=0,Z=0),YAxis=dict(X=0,Y=0,Z=2),ZAxis=dict(X=0,Y=2,Z=0))
     for size in ['Small','Medium','Large']:

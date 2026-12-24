@@ -42,9 +42,17 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
         count=2 if key.startswith('Fixed') else 4 if key.startswith('Rake') else 5
         assert len(read(folder/'Geometry'/(key+'_collision.gltf'))['nodes'])==count
     elif not key.startswith('Chute'):
+        assert not mini,('retired wing is still installed',key)
+        tier='Large' if key.endswith('Heavy') else 'Medium' if key.endswith('Large') else 'Small'
+        assert text[b['UIData']['Name']].endswith(' · '+tier),key
+        placement='Mini' if tier=='Small' else tier
+        assert b['PlacerDefinition']==value(mod/(placement+'Placement.def'))['Guid'],key
+        assert (folder/(key+'_Icon.png')).read_bytes().startswith(b'\x89PNG'),key
+        assert b['UIData']['Icon']=='{G}'+value(folder/(key+'_Icon.png.meta'))['AssetID'],key
         assert (folder/'Geometry/Blade.model').is_file()
         if key.startswith(('Glide','Delta')):
-            assert len(list((folder/'Geometry').glob('Section*.model')))==(12 if key.endswith('Large') else 4 if mini else 8)
+            segments={'Large':20,'Medium':12,'Small':8}[tier]
+            assert len(list((folder/'Geometry').glob('Section*.model')))==segments
             shell=read(folder/'Geometry'/(key+'_collision.gltf'))
             assert len(shell['nodes'])==1 and shell['nodes'][0]['translation']==[.125]*3
             assert len(read(folder/'Geometry/Housing_collision.gltf')['nodes'])==5
@@ -57,7 +65,7 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
             for n in shell['nodes']:
                 a=shell['accessors'][2*n['mesh']]
                 spans.append([(t-.125+l,t-.125+h) for t,l,h in zip(n['translation'],a['min'],a['max'])])
-            length=2.5 if key.endswith('Large') else 1 if mini else 1.5
+            length={'Large':4,'Medium':2.5,'Small':1.5}[tier]
             for axis,sign in [(0,-side),(1,-1),(1,1),(2,-1),(2,1)]:
                 dims=[.5,.5,length]
                 cells=[[sign*d/2] if j==axis else [-d/2+.125+.25*i for i in range(int(4*d))] for j,d in enumerate(dims)]
@@ -87,18 +95,19 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
         if model.stem=='Housing':continue
         v=hull(model)
         if model.stem=='Shutter':
-            for axis,half in enumerate((.005,.1045,(1.25 if key.endswith('Large') else .5 if mini else .75)-.04)):
+            for axis,half in enumerate((.005,.1045,{'Large':2,'Medium':1.25,'Small':.75}[tier]-.04)):
                 assert all(abs(abs(p[axis])-half)<.00001 for p in v)
         if model.stem=='Tire':
             assert len(v)==40 and all(abs(math.hypot(y,z)-(.292 if 'Large' in key else .163*2/3 if mini else .163)*((.75 if mini else .5) if key.startswith('Rake') else 1))<1e-5 for _,y,z in v)
         assert all(math.isfinite(x) for p in v for x in p)
         if model.stem=='Blade' or model.stem.startswith('Section'):
-            large=key.endswith('Large')
             glide=key.startswith(('Delta','Glide'))
-            chord=(2.5 if large else 1 if mini else 1.5) if glide else .5 if mini else 2 if large and not key.startswith('Tail') else 1
+            tail=key.startswith('Tail')
+            chord=({'Large':4,'Medium':2.5,'Small':1.5} if glide else
+                   {'Large':2,'Medium':1,'Small':1} if tail else {'Large':4,'Medium':2,'Small':1})[tier]
             if model.stem=='Blade':
-                span=.422 if glide else ((2 if key.startswith('Tail') else 2.5) if large else .5 if mini else 1)-.006
-                radius=.038 if glide else .0345 if mini else .069
+                span=.422 if glide else ({'Large':4,'Medium':2,'Small':1} if tail else {'Large':5,'Medium':2.5,'Small':1})[tier]-.006
+                radius=.038 if glide else .069
                 length=chord*(.177 if glide else .16 if key.startswith('Sweep') else .23)
                 assert len(v)==(18 if length>.4 else 26)
                 for x,y,z in v:
@@ -107,7 +116,7 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
                 continue
             else:
                 assert len(v)==24
-                ratio=int(model.stem[-2:])/(12 if large else 4 if mini else 8)
+                ratio=int(model.stem[-2:])/segments
                 span=.476
                 height=.72-.46*ratio
                 length=chord*(.756-(.49 if key.startswith('Delta') else .09)*ratio)

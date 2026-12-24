@@ -6,21 +6,43 @@ namespace HaxWings;
 internal readonly record struct Section(double Span,double Chord,double Offset,double Sweep,double Area,double Center,double Quarter);
 internal static class FlightMath
 {
+    public static bool Project(double speedSquared,double x,double y,double w,int width,int height,
+        out (double X,double Y,bool Edge) point){
+        point=default;
+        if(!(speedSquared>=1 && w>1e-6) || !double.IsFinite(x+y+w+speedSquared) || width<100 || height<100)return false;
+        double dx=.5*width*x/w,dy=-.5*height*y/w;
+        double edge=Math.Max(Math.Abs(dx)/(.46*width),Math.Abs(dy)/(.43*height));
+        double scale=Math.Max(1,edge);
+        point=(.5*width+dx/scale,.5*height+dy/scale,edge>1);
+        return double.IsFinite(point.X+point.Y);
+    }
     // Accelerations per supported share of the aircraft. Limit tire grip by
     // the current normal load and never drive a wheel through zero speed.
     public static (double Support,double Side,double Longitudinal) Contact(double compression,double scale,
         double sink,double travel,double lateral,bool brake,double dt){
         if(compression<=0||dt<=0)return default;
-        double load=Math.Clamp(300*compression/scale-23*sink/Math.Sqrt(scale),0,55);
+        double stroke=compression/scale;
+        // Soft taxi spring followed by a progressive bump stop. Support a
+        // heavily loaded nose or main leg without a sudden hard contact.
+        double bump=Math.Max(0,stroke-.035);
+        double load=Math.Clamp(300*stroke+13000*bump*bump-25*sink/Math.Sqrt(scale),0,85);
         double side=Math.Clamp(-lateral/dt,-.86*load,.86*load);
         double cap=(brake?.68:.012)*load;
         return (load,side,Math.Clamp(-travel/dt,-cap,cap));
     }
+    public static double TireDepth(double radius,double halfWidth,double across,double height,double upDot){
+        if(!(upDot>=.56) || !double.IsFinite(across+height+upDot))return 0;
+        double side=Math.Clamp(Math.Abs(across),0,1);
+        double support=radius*Math.Sqrt(1-side*side)+halfWidth*side;
+        return Math.Max(0,(support-height)/upDot);
+    }
+    public static float Shock(float previous,float depth,float dt)=>
+        Math.Clamp(Math.Max(depth,previous-1.65f*dt),0,.09f);
     public static Section Panel(bool large,bool swept,int side,int stage,double stroke,bool mini=false){
-        double chord=large?2.5:mini?1:1.5;
+        double chord=large?4:mini?1.5:2.5;
         if(stage==0)return new(.5,chord,0,0,0,0,0);
         double t=Math.Clamp(stroke,0,1);
-        double length=chord*(.756-(swept?.49:.09)*stage/(large?12:mini?4:8));
+        double length=chord*(.756-(swept?.49:.09)*stage/(large?20:mini?8:12));
         double sweep=chord*.2815-.003-length*.5;
         double travel=.426*t;
         double exposed=Math.Clamp(stage*travel-.012,0,travel);
@@ -40,11 +62,26 @@ internal static class FlightMath
         value+Math.Clamp(target-value,-dt/duration,dt/duration);
 }
 
-internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100)
+internal readonly record struct WingLimits(int MinMm,int MaxMm)
+{
+    internal WingLimits Edit(int lower,int upper,int capacity){
+        int lo=lower<0?MinMm:Math.Clamp(lower,0,capacity);
+        int hi=upper<0?MaxMm:Math.Clamp(upper,0,capacity);
+        if(lo>hi){
+            if(lower<0)hi=lo;
+            else lo=hi;
+        }
+        return new(lo,hi);
+    }
+}
+
+internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100,WingLimits? Limits=null)
 {
     const string Marker="|HaxWings2=",Old="|HaxWings1=";
     static int Find(string name)=>Math.Max(name.LastIndexOf(Marker,StringComparison.Ordinal),name.LastIndexOf(Old,StringComparison.Ordinal));
-    internal string Encode()=>(Legacy?Old:Marker)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+(LengthPercent==100?"":","+LengthPercent.ToString(CultureInfo.InvariantCulture));
+    internal string Encode()=>(Legacy?Old:Marker)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+
+        (Limits is {} range?FormattableString.Invariant($",{LengthPercent},{range.MinMm},{range.MaxMm}"):
+        LengthPercent==100?"":","+LengthPercent.ToString(CultureInfo.InvariantCulture));
     internal static string Strip(string name){
         int i=Find(name);
         return i<0?name:name[..i];
@@ -55,9 +92,14 @@ internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode
         if(i<0 || name.Length-i>70)return null;
         var p=name[(i+Marker.Length)..].Split(',');
         int length=100;
-        if(p.Length is not (4 or 5) || (p.Length==5 && (!int.TryParse(p[4],out length)||length is <0 or >100)) || !float.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out float f)||
+        WingLimits? limits=null;
+        if(p.Length==7){
+            if(!int.TryParse(p[5],out int lo)||!int.TryParse(p[6],out int hi)||lo<0||lo>hi||hi>100000)return null;
+            limits=new(lo,hi);
+        }
+        if(p.Length is not (4 or 5 or 7) || (p.Length>=5 && (!int.TryParse(p[4],out length)||length is <0 or >100)) || !float.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out float f)||
             !float.IsFinite(f)||Math.Abs(f)>1||!int.TryParse(p[1],out int a)||a is <-1 or >1||
             !int.TryParse(p[2],out int h)||h is <0 or >5000||!int.TryParse(p[3],out int m)||m is <0 or >6)return null;
-        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length);
+        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length,limits);
     }
 }

@@ -119,6 +119,9 @@ internal static class Equipment
                     if(d.Server!=null&&active.TryGetValue(d.Server,out var src))d.Show(client,src);
                 }
             }
+            if(sim)WingEvents.Poll(__instance,b=>active.TryGetValue(b.Entity,out var drive)?drive.Owned(server):
+                server.SessionComponents.Components.OfType<IdentitiesSessionComponent>().FirstOrDefault() is {} owner&&
+                server.SessionComponents.Components.OfType<PermissionsSessionComponent>().Any(p=>p.IsOwner(b.Grid.Entity,owner.LocalIdentity)));
         }catch(Exception ex){Feature.HookFailed(typeof(Equipment),nameof(Step),ex);}
     }
 }

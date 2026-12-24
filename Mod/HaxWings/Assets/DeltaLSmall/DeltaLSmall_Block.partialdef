@@ -29,7 +29,7 @@
       "MountPointGeneratorSettings": {
         "Directions": "Up, Down, Forward, Backward, Right"
       },
-      "PlacerDefinition": "3c7b04b9-3d26-500c-a2e9-d487ff78abeb"
+      "PlacerDefinition": "d6de409a-49ba-52b8-962d-7c64e8881697"
     },
     "DefinitionType": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.PowerableBlockDefinition",
     "PriorityOverride": false
