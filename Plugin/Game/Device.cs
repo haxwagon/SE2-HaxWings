@@ -92,7 +92,7 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
             var pivot=new Vector3(Side*.245f,sign*.2095f,0);
             var rotation=Roll(sign*Side*Math.Clamp(t/DoorPhase,0,1)*MathF.PI*.5f);
             var center=Vector3.Transform(new Vector3(0,-sign*.1045f,0),rotation);
-            return (Origin+pivot+center,sign>0?rotation:rotation*Pitch(MathF.PI));
+            return (Origin+pivot+center,sign>0?rotation:rotation*Roll(MathF.PI));
         }
         if(i<Sections){
             var s=Panel(i+1,t);

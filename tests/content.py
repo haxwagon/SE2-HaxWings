@@ -95,6 +95,7 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
         if model.stem=='Housing':continue
         v=hull(model)
         if model.stem=='Shutter':
+            assert 'PaintedMetalYellow' in spec['GeometryAssets'][0]['UsedMaterials'],model
             for axis,half in enumerate((.005,.1045,{'Large':2,'Medium':1.25,'Small':.75}[tier]-.04)):
                 assert all(abs(abs(p[axis])-half)<.00001 for p in v)
         if model.stem=='Tire':

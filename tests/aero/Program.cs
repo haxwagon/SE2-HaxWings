@@ -329,6 +329,8 @@ foreach(var device in Hardware.All.Values){
             var points=hull.Select(p=>Vector3.Transform(p,at.Rotation)+at.Offset).ToArray();
             Check(points.All(p=>float.IsFinite(p.Length())),"finite shape");
             if(device.Shutter(i)){
+                Check(Vector3.Distance(Vector3.Transform(-Vector3.UnitZ,at.Rotation),-Vector3.UnitZ)<.00001f,
+                    "both door arrow halves face forward at every angle");
                 Check(points.All(p=>(p.X-.125)*device.Side>.23999 && Math.Abs(p.Z-.125)<device.Chord/2-.039),"shutter clears folded stack");
                 if(k==0) Check(points.All(p=>Math.Abs(p.X-.125)<=.25001),"shutter inside closed box");
                 if(k>=18)Check(points.All(p=>Math.Abs(p.Y-.125)>.204),"shutter clear before extension");

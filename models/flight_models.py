@@ -134,15 +134,28 @@ def cassette(folder,key,d,side):
                 box(D,side*.247,sign*.226,j*(d/2-.137),.004,.023,.154)
                 box(C,side*.249,sign*.226,j*(d/2-.137),.0018,.013,.109)
         return mesh
-    def door(lod):
+    def door(lod,compact=False):
         mesh,box=case_builder(lod,0)
         if lod:
             box(W,0,0,0,.01,.209,d-.08,0)
             return mesh
-        box(G,0,0,0,.006,.209,d-.08)
+        if compact:
+            # Keep the small moving shutter under 32 triangles including the marker.
+            box(W,0,.005,0,.0094,.199,d-.08)
+            box(Y,0,-.0995,0,.01,.01,d-.08)
+        else:
+            box(G,0,0,0,.006,.209,d-.08)
         for j in (-1,1):
-            box(W,j*.00355,.005,0,.0023,.187,d-.094)
-            box(Y,j*.0037,-.0995,0,.0026,.01,d-.08)
+            if not compact:box(W,j*.00355,.005,0,.0023,.187,d-.094)
+            if not compact:box(Y,j*.0037,-.0995,0,.0026,.01,d-.08)
+            # The seam is the shaft. Each leaf carries one half of the head.
+            # Blender +Y points forward (SE2 -Z), independent of wing handedness.
+            v,f,m=mesh
+            n=len(v)
+            v.extend([(j*.005,.145,-.0945),(j*.005,-.080,.018),(j*.005,-.006,-.0945)])
+            f.append((n,n+1,n+2) if j>0 else (n,n+2,n+1))
+            m.append(Y)
+            if compact:continue
             for k in (-1,1):
                 box(D,j*.0045,.071,k*(d/2-.105),.00094,.022,.077)
         return mesh
@@ -152,8 +165,10 @@ def cassette(folder,key,d,side):
             a=j*side*angle
             n=len(v)
             for x,z,y in shutter[0]:
+                # Roll the lower leaf around the forward axis, just as in Device.Pose.
+                x*=j
                 dy=j*(y-.1045)
-                v.append((.125+side*.245+cos(a)*x-sin(a)*dy,-.125+j*z,.125+j*.2095+sin(a)*x+cos(a)*dy))
+                v.append((.125+side*.245+cos(a)*x-sin(a)*dy,-.125+z,.125+j*.2095+sin(a)*x+cos(a)*dy))
             f.extend((n+a,n+b,n+c) for a,b,c in shutter[1]);m.extend(shutter[2])
         return v,f,m
     cases=[body(i) for i in (0,1)]
@@ -177,8 +192,7 @@ def cassette(folder,key,d,side):
     if side<0:f=[(a,c,b) for a,b,c in f]
     cases.append((v,f,[W]*len(f)))
     sdk.build(folder,'Housing',cases,[([.125+x,.125+y,.125+z],box_hull(w,h,l)) for x,y,z,w,h,l in walls])
-    # The short moving shutter has a 32-triangle, single-material budget.
-    if d<2:shutters=shutters[1:]
+    if d<2:shutters=[door(0,True)]
     sdk.build(folder,'Shutter',shutters,[([0]*3,box_hull(.01,.209,d-.08))])
     return assembly(cases[0],shutters[0],pi/2)
 
