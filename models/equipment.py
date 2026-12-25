@@ -5,10 +5,10 @@ from pathlib import Path
 here=Path(__file__).parent
 def hardware():
     for family,title,desc in [
-        ('GlideL','Glider wing L','Straight telescopic lift panel, extends left.'),
-        ('GlideR','Glider wing R','Straight telescopic lift panel, extends right.'),
-        ('DeltaL','Swept glider L','Tapered telescopic panel, extends left and aft.'),
-        ('DeltaR','Swept glider R','Tapered telescopic panel, extends right and aft.'),
+        ('GlideL','Telescoping glider wing L','Straight telescoping lift panel, extends left.'),
+        ('GlideR','Telescoping glider wing R','Straight telescoping lift panel, extends right.'),
+        ('DeltaL','Telescoping swept glider L','Tapered telescoping panel, extends left and aft.'),
+        ('DeltaR','Telescoping swept glider R','Tapered telescoping panel, extends right and aft.'),
         ('Chute','Parachute hatch','Manual deployment or automatic deployment on descent. Feed construction components through the bottom port.'),
         *[(path+'MainGear',label+' landing gear',desc+' Optional steering up to 55°.')
           for path,label,desc in [('Fixed','Fixed','Always down. Lower and raise adjust strut reach.'),('Down','Vertical','Folds down from an underside bay, then extends.'),('Rake','45°','Sloped doors. The strut angles 30° out from vertical, then extends.'),('Side','Side','Folds down 30° out from vertical, then extends.')]]]:
@@ -43,7 +43,7 @@ def generate_hardware(base,texts,write_def):
         first=dict(Wings='StraightSmall',Landing='FixedMainGearSmall',Equipment='ChuteSmall',Deployables='GlideLSmall')[group]
         groupPath=first+'/'+group+'.def'
         if key==first:
-            texts['HaxWings'+group]='HaxWings · '+dict(Wings='Atmospheric wings',Equipment='Parachutes',Landing='Landing gear',Deployables='Deployable wings')[group]
+            texts['HaxWings'+group]='HaxWings · '+dict(Wings='Atmospheric wings',Equipment='Parachutes',Landing='Landing gear',Deployables='Telescoping wings')[group]
             write_def(groupPath,'Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockGroupDefinitionObjectBuilder',
                 Name='HaxWings'+group,Order=119+['Wings','Deployables','Equipment','Landing'].index(group),Subcategories=[{'Key':uid(group),'Value':'5d392093-ea09-4c07-bfee-de369bb5399f'}],BlockKinds=[])
         label='HaxWings · '+title

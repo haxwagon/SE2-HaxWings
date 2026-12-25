@@ -4,10 +4,10 @@ Single-player flight test for Space Engineers 2 4.1.1.97. This requires the SDK 
 
 ## First airplane
 
-1. Test in atmosphere. Search **HaxWings** in G, choose a group, and use **R** for size. Point fixed wing chevrons toward the nose. On deployable wings the arrow points outboard. Fit identical left and right panels with their lifting faces up.
+1. Test in atmosphere. Search **HaxWings** in G, choose a group, and use **R** for size. Point fixed wing chevrons toward the nose. On telescoping wings the arrow points outboard. Fit identical left and right panels with their lifting faces up.
 2. Start with straight panels near the center of mass. Put stabilizers behind it. The hinged trailing edge of a vertical stabilizer can act as a rudder. Use a gyro as a backup while tuning.
 3. Use a nose wheel forward of the center of mass and a wide pair of main wheels just behind it. Start with the same gear size and mechanism on all three. Check that the fuselage clears the ground and that the deployed wheels share a ground plane.
-4. Use the ship’s normal thruster controls. Disable inertial dampeners for the glide test. Leave **Thrust Overload Warning** on in the cockpit to test wing support. Automatic deflects the control surfaces in response to your pitch, roll and yaw inputs. Neutral holds them flush. Deployable wings respond at partial and full extension, and center during travel.
+4. Use the ship’s normal thruster controls. Disable inertial dampeners for the glide test. Leave **Thrust Overload Warning** on in the cockpit to test wing support. Automatic deflects the control surfaces in response to your pitch, roll and yaw inputs. Neutral holds them flush. Telescoping wings respond at partial and full extension, and center during travel.
 5. Start with a straight taxi and brake test. Increase airspeed before pitching up gently. At height, reduce thrust, compare a shallow glide with a steeper descent, and watch for a stall at excessive pitch. Lower the gear early enough to verify every unit is down.
 
 ## Flight path marker
@@ -76,17 +76,17 @@ Keep a gyro available during tuning. The pilot commands the surfaces even with t
 | G group | Choices | Use |
 | --- | --- | --- |
 | Atmospheric wings | Straight, clipped left/right, swept left/right, stabilizer | Integrated elevators, rudders or ailerons. Stabilizers have a symmetric airfoil. |
-| Deployable wings | Straight left/right and swept left/right | Stowed width 0.5 m. No lift until exposed. Surfaces work at partial extension and center while moving. |
+| Telescoping wings | Straight left/right and swept left/right | Stowed width 0.5 m. No lift until exposed. Surfaces work at partial extension and center while moving. |
 | Parachutes | Parachute hatch | Manual drag braking or automatic altitude trigger |
 | Landing gear | Fixed, straight down, 45° left/right and side left/right | Enable steering on any gear. Wheels roll freely. |
 
 ### Variable span and event controllers
 
-Select both deployable wings in the Control Panel. **Minimum length** is where **Retract** stops and **Maximum length** is where **Extend** stops. Length is the exposed span of one wing measured from its case. Zero closes the shutters. A positive minimum keeps that much wing exposed. Mixed sizes use a percentage. Editing a stop past the wing moves it to the nearest allowed length. **Pause** or a blockage holds the actual position. After clearing an obstruction, command travel again.
+Select both telescoping wings in the Control Panel. **Minimum length** is where **Retract** stops and **Maximum length** is where **Extend** stops. Length is the exposed span of one wing measured from its case. Zero closes the shutters. A positive minimum keeps that much wing exposed. Mixed sizes use a percentage. Editing a stop past the wing moves it to the nearest allowed length. **Pause** or a blockage holds the actual position. After clearing an obstruction, command travel again.
 
 For example, set both medium wings to 2 m minimum and 4.5 m maximum. Use a stock **Grid Linear Speed** event to **Retract** both above your cruise threshold. Use a second, lower speed threshold to **Extend** both for approach. Leave a gap between the thresholds so the wings do not keep reversing. For full stowage, lower the minimum to zero and retract. Use **Block Piston Distance** to trigger actions from the actual extension in metres. Check that both sides reached the desired length.
 
-**Extend pair** and **Retract pair** command every matching deployable wing of that type and size on the same grid. Each follows its own limits and checks obstructions independently. Lift and drag use the exposed panel area, local airflow, atmospheric density, wind and angular velocity. Reducing span can increase induced drag for a given required lift. Verify cruise and approach speeds on your design.
+**Extend pair** and **Retract pair** command every matching telescoping wing of that type and size on the same grid. Each follows its own limits and checks obstructions independently. Lift and drag use the exposed panel area, local airflow, atmospheric density, wind and angular velocity. Reducing span can increase induced drag for a given required lift. Verify cruise and approach speeds on your design.
 
 Mount the case on any of its five faces without a yellow door seam. Gliders stow in a 0.5 × 0.5 m case. Small, Medium and Large cases are 1.5, 2.5 and 4 m long. Leave 3.41, 5.12 or 8.52 m clear on the deployment side, respectively. The yellow seam marks two hinged doors. They open before any panels slide out. The trailing edges center before the panels slide back inside and the doors close. If blocked, clear the obstruction and command the wing again.
 
@@ -107,7 +107,7 @@ Use **R** to switch between Small, Medium and Large. The previous Medium wings n
 | Glider case length | 1.5 | 2.5 | 4 |
 | Telescoping sections | 8 | 12 | 20 |
 
-When placing individual blocks on an existing grid, an odd number of reflections swaps clipped, swept and deployable wings and angled gear between left and right. Two reflections restore the original hand. The two sides keep the same forward direction across the fuselage. For pasted blueprints or projected grids, set the left and right parts explicitly. Check clearance on both sides before deployment.
+When placing individual blocks on an existing grid, an odd number of reflections swaps clipped, swept and telescoping wings and angled gear between left and right. Two reflections restore the original hand. The two sides keep the same forward direction across the fuselage. For pasted blueprints or projected grids, set the left and right parts explicitly. Check clearance on both sides before deployment.
 
 ## Wheels
 
@@ -165,4 +165,4 @@ The offline checks cannot establish in-game flight stability or contact behavior
 
 ## Control panel groups
 
-Select landing gear together to set length, steering and brakes. Select fixed and deployable wings together to assign a control surface mode. Deployable wings, retractable gear and solar arrays share Deploy, Pause and Stow. Chutes have a separate automatic deployment height. Mixed means the selected blocks have different settings. Choose a value to apply it to the group.
+Select landing gear together to set length, steering and brakes. Select fixed and telescoping wings together to assign a control surface mode. Telescoping wings, retractable gear and solar arrays share Deploy, Pause and Stow. Chutes have a separate automatic deployment height. Mixed means the selected blocks have different settings. Choose a value to apply it to the group.
