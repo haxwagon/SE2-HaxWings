@@ -107,13 +107,16 @@ internal readonly record struct WingLimits(int MinMm,int MaxMm)
     }
 }
 
-internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100,WingLimits? Limits=null,bool ExtendedGear=false)
+internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100,
+    WingLimits? Limits=null,int GearVersion=0,int ForwardDegrees=0,float WheelYaw=0)
 {
-    const string Marker="|HaxWings3=",Previous="|HaxWings2=",Old="|HaxWings1=";
-    static int Find(string name)=>Math.Max(name.LastIndexOf(Marker,StringComparison.Ordinal),
+    const string Marker="|HaxWings4=",Extended="|HaxWings3=",Previous="|HaxWings2=",Old="|HaxWings1=";
+    static int Find(string name)=>Math.Max(
+        Math.Max(name.LastIndexOf(Marker,StringComparison.Ordinal),name.LastIndexOf(Extended,StringComparison.Ordinal)),
         Math.Max(name.LastIndexOf(Previous,StringComparison.Ordinal),name.LastIndexOf(Old,StringComparison.Ordinal)));
-    internal string Encode()=>(Legacy?Old:ExtendedGear?Marker:Previous)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+
-        (Limits is {} range?FormattableString.Invariant($",{LengthPercent},{range.MinMm},{range.MaxMm}"):
+    internal string Encode()=>(Legacy?Old:GearVersion==4?Marker:GearVersion==3?Extended:Previous)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+
+        (GearVersion==4?FormattableString.Invariant($",{LengthPercent},{ForwardDegrees},{WheelYaw:R}"):
+        Limits is {} range?FormattableString.Invariant($",{LengthPercent},{range.MinMm},{range.MaxMm}"):
         LengthPercent==100?"":","+LengthPercent.ToString(CultureInfo.InvariantCulture));
     internal static string Strip(string name){
         int i=Find(name);
@@ -124,16 +127,23 @@ internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode
         int i=Find(name);
         if(i<0 || name.Length-i>70)return null;
         var p=name[(i+Marker.Length)..].Split(',');
-        int length=100;
+        int version=name.AsSpan(i).StartsWith(Marker,StringComparison.Ordinal)?4:
+            name.AsSpan(i).StartsWith(Extended,StringComparison.Ordinal)?3:0;
+        int length=100,angle=0;
+        float yaw=0;
+        if(version==4){
+            if(p.Length!=7 || !int.TryParse(p[5],NumberStyles.Integer,CultureInfo.InvariantCulture,out angle) ||
+                angle is <-180 or >180 || !float.TryParse(p[6],NumberStyles.Float,CultureInfo.InvariantCulture,out yaw) ||
+                !float.IsFinite(yaw) || Math.Abs(yaw)>MathF.PI+1)return null;
+        }else if(p.Length is not (4 or 5 or 7))return null;
         WingLimits? limits=null;
-        if(p.Length==7){
+        if(version!=4 && p.Length==7){
             if(!int.TryParse(p[5],out int lo)||!int.TryParse(p[6],out int hi)||lo<0||lo>hi||hi>100000)return null;
             limits=new(lo,hi);
         }
-        if(p.Length is not (4 or 5 or 7) || (p.Length>=5 && (!int.TryParse(p[4],out length)||length is <0 or >100)) || !float.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out float f)||
+        if((p.Length>=5 && (!int.TryParse(p[4],out length)||length is <0 or >100)) || !float.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out float f)||
             !float.IsFinite(f)||Math.Abs(f)>1||!int.TryParse(p[1],out int a)||a is <-1 or >1||
             !int.TryParse(p[2],out int h)||h is <0 or >5000||!int.TryParse(p[3],out int m)||m is <0 or >6)return null;
-        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length,limits,
-            name.AsSpan(i).StartsWith(Marker,StringComparison.Ordinal));
+        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length,limits,version,angle,yaw);
     }
 }

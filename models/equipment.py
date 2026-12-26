@@ -12,7 +12,7 @@ def hardware():
         ('DeltaR','Telescoping swept glider R','Tapered telescoping panel, extends right and aft.'),
         ('Chute','Parachute hatch','Full drag on deployment. In dense air allow 160, 300 or 500 t per Small, Medium or Large canopy. Feed supplies through the base or any side. Keep the hatch clear.'),
         *[(path+'MainGear',label+' landing gear',desc+' Optional steering up to 55°.')
-          for path,label,desc in [('Fixed','Fixed','Always down. Lower and raise adjust strut reach.'),('Down','Vertical','Folds down from an underside bay, then extends.'),('Rake','45°','Sloped doors. The strut angles 30° out from vertical, then extends.'),('Side','Side','Folds down 30° out from vertical, then extends.')]]]:
+          for path,label,desc in [('Fixed','Fixed','Always down. Lower and raise adjust strut reach.'),('Down','Vertical','Folds down from an underside bay. Set the deployed wheel direction from −180° to +180°.'),('Rake','45°','Sloped doors. The strut angles 30° out from vertical, then extends.'),('Side','Side','Folds down 30° out from vertical, then extends.')]]]:
         handed=family.startswith(('Rake','Side'))
         for size in (('Small','Medium','Large') if family=='Chute' else ('Small','Large','Mini') if family.endswith('Gear') else wing_tiers):
             yield family+size,family,title+(' R' if handed else ''),desc,size
@@ -115,7 +115,7 @@ def generate_hardware(base,texts,write_def):
         if gear:
             names=['Tire','HeavyLeg' if large else 'Leg','Oleo','Bogie' if large else 'Truck','Yoke','Stay','Scissors']
             if family.startswith(('Side','Rake')):names+=['Carrier' if family.startswith('Rake') else 'SideCarrier']
-            names+=['Sleeve']
+            names+=['Sleeve','MiddleTube','InnerTube']
             if retract:names+=['SlopeDoor' if family.startswith('Rake') else 'SideDoor' if family.startswith('Side') else 'Door']
             parts='RakeMainGear' if family.startswith('Rake') else 'DownMainGear'
             models=[uid(parts+size+'/Geometry/'+p+'.model') for p in names]

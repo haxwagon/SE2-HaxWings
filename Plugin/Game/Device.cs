@@ -181,6 +181,13 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
         // The fold now finishes before the final telescoping stage.
         float reach=Gear?Scale*(FixedGear?.9f:Raked?18f:7f):Glider?(Sections*.426f+.025f)/(1-DoorPhase):BladeDepth;
         int steps=Math.Max(minimumSteps,(int)MathF.Ceiling(MathF.Abs(to-from)*reach/.025f));
+        if(Gear){
+            // The last fifth of a retractable gear cycle covers the entire
+            // telescope stroke. Bound sweep spacing at the peak eased speed.
+            float span=FixedGear?MathF.Abs(to-from):
+                MathF.Abs(Math.Max(to,Deployed)-Math.Max(from,Deployed))/(1-Deployed);
+            steps=Math.Max(steps,(int)MathF.Ceiling(span*1.5f*Travel*Scale/.025f));
+        }
         for(int s=1;s<=steps;s++)
             for(int i=0;i<Parts;i++)
                 if(!clear(i,from+(to-from)*s/steps))return i;

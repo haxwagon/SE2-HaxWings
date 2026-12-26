@@ -246,7 +246,36 @@ foreach(var device in Hardware.All.Values){
         var start=device.Hub(0);
         var finish=device.Hub(1);
         Check(device.Wheels==(device.Mini?1:device.Large?4:2),"bogie size");
-        Check(Math.Abs(Device.Travel*device.Scale-(device.Mini?.4:device.Large?1.2:.6))<1e-5,"new telescoping stroke");
+        float maximum=device.Mini?1.33f:device.Large?4:2;
+        Check(Math.Abs(device.DeployedLength(100)-maximum)<1e-5,"maximum pivot to axle");
+        Check(Math.Abs(device.DeployedLength(0)-device.RadiusToAxle*device.Scale)<1e-5,"unchanged short reach");
+        Check(device.VerticalGear==device.Name.StartsWith("Down"),"angle control only on vertical blocks");
+        Check(device.ForwardYaw(.79f,90)==0,"no forward offset inside the bay");
+        foreach(int degrees in new[]{-180,-135,-90,-1,0,1,90,135,180}){
+            var savedGear=new DeviceState(1,0,0,2,LengthPercent:83,GearVersion:4,ForwardDegrees:degrees);
+            Check(DeviceState.Read(savedGear.Encode())==savedGear,"signed wheel angle and reach persist together");
+            var yaw=device.ForwardYaw(1,degrees);
+            if(!device.VerticalGear){Check(yaw==0,"other gear unaffected");continue;}
+            float oriented=degrees*(MathF.PI/180);
+            var axis=Vector3.Transform(-Vector3.UnitZ,device.GearPose(0,1,yaw).Rotation);
+            Check((axis-new Vector3(MathF.Sin(oriented),0,-MathF.Cos(oriented))).Length()<1e-5f,"deployed wheel forward axis");
+            var steered=device.GearPose(0,1,yaw+device.Steering(1,0,on));
+            var right=Vector3.Transform(Vector3.UnitX,steered.Rotation);
+            Check(Math.Abs(Vector3.Dot(axis,right)-MathF.Sin(Device.SteeringLimit))<1e-5,"steering relative to chosen neutral");
+            float current=yaw;
+            for(int tick=0;tick<100;tick++)current=Device.TurnToward(current,0,1f/60);
+            Check(current==0,"centers before stowage");
+            foreach(var tread in Enumerable.Range(0,device.Wheels)){
+                var wheel=device.GearPose(tread,1,yaw,.085f);
+                Check(Math.Abs(device.Hub(1,.085f).Y-wheel.Offset.Y)<1e-5,"yaw preserves contact height");
+            }
+        }
+        Check(Math.Abs(Device.YawDelta(-179*MathF.PI/180,179*MathF.PI/180)+2*MathF.PI/180)<1e-5,"short path across signed endpoints");
+        Check(DeviceState.Read("|HaxWings4=1,0,0,2,100,-181,0")==null && DeviceState.Read("|HaxWings4=1,0,0,2,100,181,0")==null,"invalid steering center");
+        var stoppedTurn=new DeviceState(.93f,0,0,0,GearVersion:4,ForwardDegrees:170,WheelYaw:-.738f);
+        Check(DeviceState.Read(stoppedTurn.Encode())==stoppedTurn,"save actual blocked orientation separately from target");
+        Check(DeviceState.Read("|HaxWings4=1,0,0,2,100,90,NaN")==null,"reject invalid saved wheel poses");
+        Check(DeviceState.Read("|HaxWings3=1,0,0,2") is { ForwardDegrees:0,GearVersion:3 },"previous wheels face forward");
         if(device.Raked){
             var side=Hardware.All.Values.Single(d=>d.Name==device.Name.Replace("Rake","Side")&&d.Size==device.Size);
             Check(device.TireRadius==side.TireRadius && device.HalfTread==side.HalfTread &&
@@ -268,8 +297,8 @@ foreach(var device in Hardware.All.Values){
                         float parallel=Vector3.Dot(delta,axle);
                         Check(Math.Abs(parallel)>.092f||(delta-parallel*axle).Length()>2*r,"tires separated throughout folding");
                     }
-                    var a=device.GearPose(device.Sleeve+1+2*i,t);
-                    var b=device.GearPose(device.Sleeve+2+2*i,t);
+                    var a=device.GearPose(device.InnerTube+1+2*i,t);
+                    var b=device.GearPose(device.InnerTube+2+2*i,t);
                     var half=Vector3.UnitY*(device.Scale*.0925f);
                     Check((a.Offset-Vector3.Transform(half,a.Rotation)-b.Offset-Vector3.Transform(half,b.Rotation)).Length()<.0001f &&
                         (b.Offset-Vector3.Transform(half,b.Rotation)-pose.Offset).Length()<.0001f,$"wheel stays pinned {device.Size} {n} {i}");
@@ -281,30 +310,34 @@ foreach(var device in Hardware.All.Values){
             var savedLength=new DeviceState(.6f,1,0,2,LengthPercent:length);
             Check(DeviceState.Read(savedLength.Encode())==savedLength,"saved reach");
             var goal=device.LowerLimit(length);
-            Check(Math.Abs(device.Reach(goal)-Device.Travel*length/100f)<.00001f,"linear reach slider");
+            Check(Math.Abs(device.Reach(goal)-device.Travel*length/100f)<.00001f,"linear reach slider");
             Check(device.Fold(goal)>.999f,"changing reach cannot fold gear");
         }
         Check(DeviceState.Read("|HaxWings2=1,0,0,2,101")==null,"invalid length");
         var oldSave=DeviceState.Read("gear|HaxWings1=1,0,0,2")!;
         Check(DeviceState.Read(oldSave.Encode())==oldSave,"preserve legacy stroke before first simulation");
         Check(Math.Abs(device.SavedStroke(oldSave)-shortStroke)<1e-5,"deployed save keeps short strut");
-        Check(device.SavedStroke(DeviceState.Read(new DeviceState(1,0,0,2,ExtendedGear:true).Encode())!)==1,"new extension persists");
+        Check(device.SavedStroke(DeviceState.Read(new DeviceState(1,0,0,2,GearVersion:4).Encode())!)==1,"new extension persists");
         foreach(float stroke in new[]{shortStroke,(shortStroke+1)/2,1}){
+            var v3=new DeviceState(stroke,0,0,2,GearVersion:3);
+            var previous=device.SavedStroke(DeviceState.Read(v3.Encode())!);
+            Check(Math.Abs(device.Reach(previous)-device.Reach(stroke)*.60f/device.Travel)<1e-5,"preserve parked v3 axle");
+            if(stroke==1)Check(device.AtLength(previous,device.SavedLength(v3)),"migrate v3 setpoint to nearest tick");
             var old=new DeviceState(stroke,0,0,2);
             var restored=device.SavedStroke(DeviceState.Read(old.Encode())!);
             if(stroke==1)Check(device.AtLength(restored,device.SavedLength(old)),"slider tracks migrated height");
             double oldRadius=device.TireRadius*device.WidthFactor/device.Scale;
-            double oldLeg=.875-oldRadius+(device.Raked?.08*device.WidthFactor:0)+device.Reach(stroke)*.375/Device.Travel;
+            double oldLeg=.875-oldRadius+(device.Raked?.08*device.WidthFactor:0)+device.Reach(stroke)*.375/device.Travel;
             double previousFloor=device.Bearing(1).Y-oldLeg*(device.SwingOut?Math.Cos(Math.PI/6):1)-oldRadius;
             Check(Math.Abs(device.Hub(restored).Y-device.TireRadius-(.125+previousFloor*device.Scale))<.00001,"parked height preserved");
         }
         var change=finish-device.Hub(shortStroke);
-        Check(Math.Abs(change.Length()-device.Scale*Device.Travel)<1e-5,"telescoping travel");
+        Check(Math.Abs(change.Length()-device.Scale*device.Travel)<1e-5,"telescoping travel");
         Check(device.Hull(device.Sleeve).Count()==40,"sleeve collision");
         if(device.SwingOut){
-            Check(Math.Abs(change.X*device.Hand-.5*device.Scale*Device.Travel)<1e-5,"sloped travel");
-            Check(Math.Abs(change.Y+device.Scale*Device.Travel*Math.Cos(Math.PI/6))<.0001,"angled wheel contact");
-        }else Check(Math.Abs(finish.Y-device.TireRadius-(.125-(.875+Device.Travel)*device.Scale))<.0001,"upright ground clearance");
+            Check(Math.Abs(change.X*device.Hand-.5*device.Scale*device.Travel)<1e-5,"sloped travel");
+            Check(Math.Abs(change.Y+device.Scale*device.Travel*Math.Cos(Math.PI/6))<.0001,"angled wheel contact");
+        }else Check(Math.Abs(finish.Y-device.TireRadius-(.125-(.875+device.Travel)*device.Scale))<.0001,"upright ground clearance");
         Check(device.Hub(1,.08f).Y>finish.Y,"live shock travel");
         foreach(float setting in new[]{shortStroke,device.LowerLimit(50),1f})
         foreach(float yaw in new[]{0f,.42f,-.42f}){
@@ -349,10 +382,17 @@ foreach(var device in Hardware.All.Values){
             float t=k/100f;
             var hub=device.Hub(t);
             Check(device.Fold(t)>.9999f||device.Reach(t)==0,"telescope only after fold");
-            var tube=device.GearPose(device.Sleeve,t);
-            float overlap=(device.Raked?.60f:.51f)-device.SleeveCenter(t)+Device.SleeveHalf;
-            Check(overlap>.09f,"sleeve remains engaged");
-            Check(tube.Offset==device.GearPose(device.Sleeve,t,0,.09f).Offset,"spring independent of reach");
+            float tipOfTube=device.Raked?.60f:.51f;
+            for(int n=0;n<3;n++){
+                var tube=device.GearPose(device.Sleeve+n,t);
+                float center=device.TubeCenter(n,t);
+                Check(tipOfTube-center+Device.TubeHalf(n)>.09f,"nested tubes remain engaged");
+                tipOfTube=center+Device.TubeHalf(n);
+                Check(tube.Offset==device.GearPose(device.Sleeve+n,t,0,.09f).Offset,"spring independent of reach");
+                Check(device.Hull(device.Sleeve+n).Count()==40,"tube hull");
+            }
+            float ramStart=device.RadiusToAxle+device.Reach(t)-(device.Mini?.201f*device.WidthFactor+.23312f:device.Raked?.45f:.376f);
+            Check(tipOfTube-ramStart>.1f,"shock ram engaged at full reach");
             if(k<=25&&!device.FixedGear)Check(hub==start,"doors clear before wheel travel");
             for(int j=0;j<device.Parts;j++){
                 var part=device.GearPose(j,t);

@@ -82,13 +82,18 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
             Grid.Data.TryGet<ControlReferenceOrientation>(out var reference)?reference.Orientation:null);
     }
     void Publish()=>DeviceSave.Publish(block.Entity,new(Fraction,action,altitude,mode,LengthPercent:lengthPercent,
-        Limits:spec.Glider?limits:null,ExtendedGear:spec.Gear));
+        Limits:spec.Glider?limits:null,GearVersion:spec.Gear?4:0,ForwardDegrees:forwardDegrees,
+        WheelYaw:spec.VerticalGear?steering:0));
     public void Simulate(Session session,long time,BlockSection.Ticket? ticket){
         if(!Prepare(session)){if(ticket!=null)ticket.State="Waiting for a completed block and grid physics.";return;}
         if(!loaded){
             if(DeviceSave.Restore(block.Entity) is {} state){
                 float restored=spec.SavedStroke(state);
-                if(!spec.Chute&&!shape!.Move(restored,false))return;
+                forwardDegrees=spec.VerticalGear?state.ForwardDegrees:0;
+                // A saved turn may have stopped against armor. Resume from
+                // the last accepted pose, then sweep toward the saved target.
+                steering=spec.VerticalGear && restored>=Device.Deployed?state.WheelYaw:0;
+                if(!spec.Chute&&!shape!.Move(restored,false,steering))return;
                 Fraction=restored;action=state.Action;altitude=state.Altitude;lengthPercent=spec.SavedLength(state);
                 mode=spec.Chute && state.Mode!=AutoChute.ArmedCode?0:state.Mode;
                 if(spec.Glider&&state.Limits is {} saved&&saved.MaxMm<=spec.SpanMm)limits=saved;

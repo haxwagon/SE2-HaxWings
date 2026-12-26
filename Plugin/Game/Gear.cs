@@ -20,10 +20,16 @@ namespace HaxWings.Game;
 internal sealed partial class Actuator
 {
     volatile float steering,spin,compression;
+    int forwardDegrees;
     bool weightOnWheel;
     int gearSamples;
     long nextGearSample;
     void Wheels(Session s,int op,float dt,BlockSection.Ticket? ticket){
+        if(spec.VerticalGear && ticket!=null &&
+           Interlocked.Exchange(ref ticket.RequestForward,int.MinValue) is >=-180 and <=180 and var degrees){
+            forwardDegrees=degrees;
+            message="";
+        }
         if(ticket!=null && Interlocked.Exchange(ref ticket.RequestedLength,-1) is >=0 and <=100 and var requested){
             lengthPercent=requested;
             if(action==0 && (spec.FixedGear||Fraction>=Device.Deployed))action=1;
@@ -42,9 +48,13 @@ internal sealed partial class Actuator
             braking|=move.Z>.1f;
         }
         if(weightOnWheel&&action!=0){action=0;message="Wheel loaded · unload and command motion again";}
-        float aim=action!=0||spec.Fold(Fraction)<1?0:spec.Steering(request,speed,mode);
-        float turn=FlightMath.Advance(steering,aim,dt,.46f);
         float target=action>0?spec.LowerLimit(lengthPercent):action<0?0:Fraction;
+        // Center for the bay before folding. The configured heading is the
+        // steering neutral even when pilot steering is turned off.
+        float neutral=spec.ForwardYaw(Fraction,forwardDegrees);
+        bool moving=target!=Fraction;
+        float aim=moving||spec.Fold(Fraction)<1?0:neutral+spec.Steering(request,speed,mode);
+        float turn=Device.TurnToward(steering,aim,dt);
         float duration=spec.FixedGear?.95f:spec.SwingOut?4.75f:3.5f;
         float next=block.Functional&&steering==0?FlightMath.Advance(Fraction,target,dt,duration):Fraction;
         if(next!=Fraction||turn!=steering){
@@ -62,11 +72,15 @@ internal sealed partial class Actuator
             ticket.Primary=(mode&1)!=0?0:1;
             ticket.Secondary=spec.Steers(mode)?0:1;
             ticket.Length=lengthPercent;
+            ticket.Forward=forwardDegrees;
             ticket.Motion=action>0?0:action<0?2:Fraction==0?2:spec.AtLength(Fraction,lengthPercent)?0:1;
             var position=spec.FixedGear||Fraction>=Device.Deployed?
-                $"{(spec.FixedGear?"Fixed":"Down")} · reach +{spec.Reach(Fraction)*spec.Scale:0.###} / {Device.Travel*spec.Scale:0.###} m":
+                $"{(spec.FixedGear?"Fixed":"Down")} · {(spec.RadiusToAxle+spec.Reach(Fraction))*spec.Scale:0.###} / {spec.MaxLength:0.##} m":
                 Fraction==0?"Stowed":Fraction<=.25f?$"Doors {spec.Opening(Fraction):P0}":spec.Fold(Fraction)==0?"Swinging carrier":$"Leg {spec.Fold(Fraction)*90:F0}°";
-            var heading=spec.Steers(mode)?$"Steering on · {steering*57.296f:F0}°":"Steering off";
+            var heading=spec.Steers(mode)?"Steering on":"Steering off";
+            if(spec.VerticalGear && Fraction>=Device.Deployed)
+                heading+=$" · Facing {-Device.YawDelta(0,steering)*180/MathF.PI:0}°";
+            else if(spec.Steers(mode))heading+=$" · {steering*57.296f:F0}°";
             ticket.State=$"{position} · {heading} · {(braking?"Brake":"Free roll")}\n"+
                 (block.Functional?(weightOnWheel?$"Shock {compression/.09f:P0}   ":"")+message:"Check power");
         }

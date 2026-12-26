@@ -3,6 +3,9 @@ from math import cos,sin,pi
 from flight_models import W,G,D,Y,C,L,box_hull
 import sdk
 
+# Half length, normal radius, heavy radius and full travel in leg coordinates.
+tubes={'Sleeve':(.32,.055,.066,.375),'MiddleTube':(.31,.051,.060,.82),'InnerTube':(.30,.046,.054,1.21)}
+
 def raw_mesh(part,kind,scale,lod):
     v=[];f=[];m=[]
     origin=.125 if part=='Box' else 0
@@ -101,10 +104,10 @@ def raw_mesh(part,kind,scale,lod):
                 box(Y,0,-.012,k*(d*.5-.063),min(.105,w*.45),.003,.012)
                 for j in (-1,1):
                     box(G,j*(w*.5-.031),-.012,k*(d*.5-.027),.014,.003,.013)
-    elif part=='Sleeve':
+    elif part in tubes:
         # Paintable end cap, seal bands and a machined sliding tube inside the casting.
-        h=.32
-        r=.066 if scale==2 else .055
+        h,normal,heavy,_=tubes[part]
+        r=heavy if scale==2 else normal
         if lod:lathe([(-h,r,W),(h,r,W)],12 if lod==1 else 8,False)
         else:
             lathe([(-h,r*.84,C),(-h+.009,r,D),(-h+.017,r,W),(-h+.047,r,W),
@@ -198,7 +201,7 @@ def raw_mesh(part,kind,scale,lod):
 def ratios(part,kind,S):
     if part=='Tire':return 1,1,1
     if S<1 and part=='Oleo':return .8,.62,.8
-    if part=='Sleeve' and kind.startswith('Rake'):
+    if part in tubes and kind.startswith('Rake'):
         k=.75 if S<1 else .5
         return k,1,k
     if kind.startswith('Rake'):
@@ -252,6 +255,7 @@ def gear(folder,key,kind,large,icon):
     def levels(name):
         if name=='Tire':return (0,1,3,2) if large else (0,1,2)
         if name=='Bogie' and rake:return (0,2)
+        if name=='InnerTube' and large and not rake:return (0,1,2)
         if name=='Box' and mini and not fixed:return (0,1,2)
         return (0,1,2) if (large and name in ('Bogie','Leg','HeavyLeg') or name=='Box' and (large and not fixed or kind.startswith('Down'))) else (0,2)
     a,b,c=ratios('Box',kind,S)
@@ -269,14 +273,15 @@ def gear(folder,key,kind,large,icon):
         names=['Tire','HeavyLeg' if large else 'Leg','Oleo','Bogie' if large else 'Truck','Yoke','Stay','Scissors','Carrier','SideCarrier','Door','SideDoor','SlopeDoor']
         if rake:names=names[:8]+['SlopeDoor']
         elif mini:names.remove('Carrier');names.remove('SlopeDoor')
-        names.append('Sleeve')
+        names.extend(tubes)
         for name in names:
             dims={'Truck':(.19,.1,.11),'Bogie':(.19,.1,.4),'Leg':(.146,.51,.146),'HeavyLeg':(.186,.51,.186),'Oleo':(.098,.376,.098)}
             if mini:dims['Truck']=(.168,.25,.056)
-            if name=='Sleeve':
-                r=S*(.066 if large else .055)
+            if name in tubes:
+                half,normal,heavy,_=tubes[name]
+                r=S*(heavy if large else normal)
                 hull=[(r*cos(i*pi/10),y*S,r*sin(i*pi/10)) for k in (-1,1)
-                      for y in [k*.32] for i in range(20)]
+                      for y in [k*half] for i in range(20)]
             elif name=='Tire':
                 r=S*(.146 if large else .163)
                 hull=[(x*S,r*cos(i*pi/10),r*sin(i*pi/10)) for x in (-.042,.042) for i in range(20)]
@@ -302,9 +307,10 @@ def gear(folder,key,kind,large,icon):
     x=.42 if side else .116*k0 if rake else 0
     z=0 if fixed else -.69+.108*k0 if rake else -.582
     top=Vector((x,.08*k0 if rake else 0,z))
-    reach=.60
     radius=.158 if large else .175
-    hub=top+tilt@Vector((0,-.875+radius-top.y+radius*(1-k0)*(1/cos(pi/6)-1)-reach,0))
+    length=1.33/S if mini else 2
+    reach=length-(.875-radius+top.y-radius*(1-k0)*(1/cos(pi/6)-1))
+    hub=top+tilt@Vector((0,-length,0))
     x,y,z=hub
     for dz in ((-.184,.184) if bogie else (0,)):
         for k in ((0,) if mini else (-1,1)):
@@ -316,7 +322,8 @@ def gear(folder,key,kind,large,icon):
                 link('Stay',start,joint);link('Stay',joint,end)
     show('Bogie' if bogie else 'Truck',hub)
     show('Leg' if not bogie else 'HeavyLeg',top+tilt@Vector((0,-(.30 if rake else .255),0)),tilt)
-    show('Sleeve',top+tilt@Vector((0,-.354-.375,0)),tilt)
+    for name,(half,_,_,travel) in tubes.items():
+        show(name,top+tilt@Vector((0,-.034-half-travel,0)),tilt)
     show('Oleo',hub+tilt@Vector((0,.201*k0+.11656 if mini else .225 if rake else .188,0)),tilt)
     show('Yoke',top+tilt@Vector((0,.043*k0,.1125*k0)),tilt)
     for k in (-1,1):

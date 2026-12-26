@@ -110,6 +110,8 @@ internal sealed partial class BlockSection
     internal sealed class Ticket(EntityId id){
         public EntityId Id=id;
         public int Order,RequestedLength=-1;
+        public int RequestForward=int.MinValue;
+        public volatile int Forward=int.MinValue;
         public int RequestMin=-1,RequestMax=-1;
         public volatile int MinMm=-1,MaxMm=-1;
         public volatile int Length=-1,Primary=-1,Secondary=-1,Motion=-1;
@@ -165,8 +167,8 @@ internal sealed partial class BlockSection
             TerminalRow.Add(rows,length,slider);
             bool init=false;
             void Caption(int n){
-                var lo=specs.Min(d=>(d.RadiusToAxle+Device.Travel*n/100f)*d.Scale);
-                var hi=specs.Max(d=>(d.RadiusToAxle+Device.Travel*n/100f)*d.Scale);
+                var lo=specs.Min(d=>d.DeployedLength(n));
+                var hi=specs.Max(d=>d.DeployedLength(n));
                 length.Text="Deployed length   "+(lo==hi?$"{lo:0.###} m":$"{lo:0.###}–{hi:0.###} m");
             }
             Button? midpoint=null;
@@ -188,6 +190,34 @@ internal sealed partial class BlockSection
                 if(n<0){length.Text="Deployed length    Mixed";midpoint.IsVisible=true;}else Caption(n);
                 slider.IsEnabled=true;
             };
+            if(specs.All(d=>d.VerticalGear)){
+                var title=Label("Forward angle");
+                var angle=new Keen.Game2.Client.UI.Library.Controls.ContentControls.SliderControl{
+                    Minimum=-180,Maximum=180,Increment=1,Rounding=0,TickFrequency=1,IsSnapToTickEnabled=true,
+                    MinHeight=32,Name="PART_Slider",FormatString="{0:0}°",IsEnabled=false};
+                TerminalRow.Add(rows,title,angle);
+                void SetAngle(int degrees){
+                    if(!angle.IsEnabled||Active!=tickets||!Matches())return;
+                    title.Text="Forward angle";
+                    foreach(var member in tickets)Interlocked.Exchange(ref member.RequestForward,degrees);
+                }
+                angle.ValueChanged+=(_,_)=>Guard(()=>SetAngle((int)Math.Round(angle.Value)));
+                var reset=Command("Reset to 0°",()=>{
+                    if(angle.Value==0)SetAngle(0);
+                    else angle.Value=0;
+                });
+                reset.IsEnabled=false;
+                rows.Children.Add(reset);
+                readControls+=()=>{
+                    if(angle.IsEnabled||tickets.Any(v=>v.Forward==int.MinValue))return;
+                    int first=tickets[0].Forward;
+                    bool mixed=tickets.Any(v=>v.Forward!=first);
+                    if(mixed)title.Text="Forward angle · Mixed";
+                    angle.Value=mixed?0:first;
+                    angle.IsEnabled=reset.IsEnabled=true;
+                };
+                ToolTip.SetTip(angle,"Wheel direction when deployed. Positive turns right from the block's forward direction. Steering follows this angle.");
+            }
             Mode("Brake",["On","Off"],[33,34],v=>v.Primary);
             Mode("Steering",["On","Off"],[31,32],v=>v.Secondary);
             ToolTip.SetTip(slider,"Pivot to axle. Unload wheels to adjust. Mixed sizes share the same travel percentage.");

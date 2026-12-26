@@ -138,13 +138,16 @@ Enable **Steering on** at the nose and leave the main gear straight. Maximum ste
 | --- | --- | --- | --- |
 | Fixed mounting width | 0.5 m | 0.5 m | 1 m |
 | Vertical, 45° and side housings | 0.5 × 0.5 × 1 m | 0.5 × 0.5 × 1.5 m | 1 × 1 × 3 m |
+| Maximum pivot-to-axle length | 1.33 m | 2 m | 4 m |
 | Shock travel | 60 mm | 90 mm | 180 mm |
 
 The 45° gear uses the same tires and axle spacing as the matching side gear. For stowage the wheels rotate parallel to the flat doors and line up along the triangular bay. Both the 45° and side mechanisms deploy 30° out from vertical. Check wheel height and lateral clearance when mixing mechanisms or loading older ships.
 
-All struts telescope an extra 0.40 m on Small, 0.60 m on Medium and 1.20 m on Large along the leg. Set **Deployed length** in the block control panel. The slider shows pivot-to-axle length before suspension compression. At 0% the leg is down at its shortest reach. At 100% it uses all available travel. Mixed sizes share a percentage and show the resulting length range. A stowed leg remembers your setting for the next deployment. A loaded wheel waits for you to unload and command it again.
+Set **Deployed length** in the block control panel. The slider shows pivot-to-axle length along the leg before suspension compression. At 0% the leg is down at its shortest reach. At 100% it uses all three telescoping tubes for the maximum shown above. Mixed sizes share a percentage and show the resulting length range. A stowed leg remembers your setting for the next deployment. A loaded wheel waits for you to unload and command it again.
 
-**Lower gear** swings the wheels down and then extends the strut. **Raise gear** shortens it before folding the leg and closing the doors. Fixed gear stays down and has **Extend strut** and **Shorten strut** in the control panel. **Stop** holds an intermediate setting. Unload the wheels before changing reach. A parked ship keeps its former wheel height on load. The old full extension is about 63% of the new stroke. Unload the wheels before increasing reach.
+On **Vertical landing gear**, set **Forward angle** from −180° to +180° in 1° steps. Zero follows the block's forward direction. Viewed from above the wheels, +90° turns right and −90° turns left. The wheels hold this direction with steering off. With steering on, pilot input turns the wheels around the chosen direction. Select several vertical gears to set them together or use **Reset to 0°** to restore their original alignment. The wheels return to the bay alignment before folding and turn back to the saved angle after deployment.
+
+**Lower gear** swings the wheels down and then extends the strut. **Raise gear** shortens it before folding the leg and closing the doors. Fixed gear stays down and has **Extend strut** and **Shorten strut** in the control panel. **Stop** holds an intermediate setting. A parked ship keeps its previous wheel height on load. Unload the wheels before increasing reach. Previously stowed gear retains its percentage and can extend farther on its next deployment.
 
 Keep the entire door sweep and wheel arc clear. **Lower gear**, **Stop**, **Raise gear** and **Toggle brake** are on the cockpit toolbar. Steering centers before motion. Reverse input also brakes.
 

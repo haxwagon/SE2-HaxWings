@@ -187,11 +187,12 @@ internal sealed class WingCollider
         if(check){
             try{
                 var parent=block.Data.GetWorldTransform();
-                float sweep=MathF.Abs(steering-yaw)*(spec.Gear?.3f:spec.BladeDepth);
+                float delta=spec.Gear?Device.YawDelta(yaw,steering):steering-yaw;
+                float sweep=MathF.Abs(delta)*(spec.Gear?.4f*spec.Scale:spec.BladeDepth);
                 int steps=Math.Max(1,(int)MathF.Ceiling(sweep/.025f));
                 int stop=-1;
                 for(int k=1;k<=steps&&stop<0;k++){
-                    float turn=yaw+(steering-yaw)*k/steps;
+                    float turn=yaw+delta*k/steps;
                     stop=spec.Obstruction(Fraction+(next-Fraction)*(k-1)/steps,Fraction+(next-Fraction)*k/steps,(i,f)=>{
                         if(!spec.Gear&&next==Fraction&&(i<spec.Sections||spec.Shutter(i)))return true;
                         if(spec.Gear&&next==Fraction&&i>=spec.Wheels&&!spec.WheelLink(i)&&i!=spec.Wheels+2&&i!=spec.Wheels+8&&i!=spec.Wheels+9)return true;

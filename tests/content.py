@@ -116,9 +116,11 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
             assert len(v)==40 and all(abs(math.hypot(y,z)-(.146 if 'Large' in key else .163)*scale)<1e-5 and abs(abs(x)-.042*scale)<1e-5 for x,y,z in v)
             if key.startswith('Rake'):
                 assert v==hull(mod/key.replace('Rake','Down')/'Geometry/Tire.model'),key
-        if model.stem=='Sleeve':
+        if model.stem in ('Sleeve','MiddleTube','InnerTube'):
             scale=2 if 'Large' in key else 2/3 if mini else 1
-            assert len(v)==40 and all(abs(abs(y)-.32*scale)<1e-5 for _,y,_ in v)
+            half,r,heavy={'Sleeve':(.32,.055,.066),'MiddleTube':(.31,.051,.060),'InnerTube':(.30,.046,.054)}[model.stem]
+            radius=(heavy if scale==2 else r)*scale*((.75 if mini else .5) if key.startswith('Rake') else 1)
+            assert len(v)==40 and all(abs(abs(y)-half*scale)<1e-5 and abs(math.hypot(x,z)-radius)<1e-5 for x,y,z in v)
         assert all(math.isfinite(x) for p in v for x in p)
         if model.stem=='Blade' or model.stem.startswith('Section'):
             glide=key.startswith(('Delta','Glide'))

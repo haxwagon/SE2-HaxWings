@@ -5,6 +5,7 @@ internal sealed partial record Device
 {
     public bool Gear=>Name.EndsWith("Gear",StringComparison.Ordinal);
     public bool FixedGear=>Name.StartsWith("Fixed",StringComparison.Ordinal);
+    public bool VerticalGear=>Gear&&Name.StartsWith("Down",StringComparison.Ordinal);
     // Bits 0 and 1 store the brake and steering settings. Old nose IDs default
     // to steering enabled. A saved explicit off overrides that legacy default.
     public bool LegacyGear=>Gear&&Name.Contains("Nose",StringComparison.Ordinal);
@@ -34,25 +35,35 @@ internal sealed partial record Device
     public float Steering(float input,float speed,int mode)=>Steers(mode)?
         Math.Clamp(input,-1,1)*SteeringLimit*Math.Clamp(7/Math.Max(7,Math.Abs(speed)),.12f,1):0;
     public bool SwingOut=>Raked||SideGear;
-    public int LegParts=>(SwingOut?13:11)+(Raked?2*Wheels:0);
+    public int LegParts=>(SwingOut?15:13)+(Raked?2*Wheels:0);
     public int Sleeve=>Wheels+(SwingOut?12:10);
-    public bool WheelLink(int i)=>Raked&&i>Sleeve&&!Door(i);
+    public int InnerTube=>Sleeve+2;
+    public bool WheelLink(int i)=>Raked&&i>InnerTube&&!Door(i);
     public int Doors=>FixedGear?0:Raked?4:2;
     public bool Door(int i)=>Gear&&!FixedGear&&i>=Wheels+LegParts;
     public int GearModel(int i){
         if(i<Wheels)return 0;
         if(Door(i))return Models.Length-1;
         if(WheelLink(i))return 5;
-        if(i==Sleeve)return FixedGear?Models.Length-1:Models.Length-2;
+        if(i>=Sleeve && i<=InnerTube)return Models.Length-(FixedGear?1:2)-(InnerTube-i);
         int j=i-Wheels;
         return j<4?j+1:j<8?5:j<10?6:7;
     }
     public float Opening(float t)=>Math.Clamp(t/.25f,0,1);
     public const float Deployed=.8f;
-    public const float Travel=.60f;
-    const float PreviousTravel=.375f;
-    public const float SleeveHalf=.32f;
-    public float SleeveCenter(float t)=>.034f+SleeveHalf+Reach(t)*(PreviousTravel/Travel);
+    public float MaxLength=>Mini?1.33f:Large?4f:2f;
+    public float Travel=>MaxLength/Scale-RadiusToAxle;
+    public float DeployedLength(int percent)=>RadiusToAxle*Scale+Travel*Scale*(percent/100f);
+    public static float TubeHalf(int tube)=>.32f-.01f*tube;
+    public float TubeCenter(int tube,float t)=>.034f+TubeHalf(tube)+
+        Reach(t)/Travel*(tube switch {0=>.375f,1=>.82f,_=>1.21f});
+    // Positive angles turn block forward (-Z) toward its right (+X).
+    public float ForwardYaw(float t,int degrees)=>VerticalGear && t>=Deployed?-degrees*(MathF.PI/180):0;
+    public static float YawDelta(float from,float to)=>MathF.IEEERemainder(to-from,MathF.Tau);
+    public static float TurnToward(float from,float to,float dt){
+        float delta=YawDelta(from,to),step=dt/.46f;
+        return MathF.Abs(delta)<=step?to:MathF.IEEERemainder(from+MathF.CopySign(step,delta),MathF.Tau);
+    }
     public float Stroke(float t)=>FixedGear?1:Math.Clamp((t-.25f)/(Deployed-.25f),0,1);
     // The animation is eased. Invert it so the requested percentage is physical travel.
     public float LowerLimit(int percent)=>AtReach(Math.Clamp(percent,0,100)/100f);
@@ -65,14 +76,15 @@ internal sealed partial record Device
     public float SavedStroke(DeviceState state){
         if(!Gear)return state.Stroke;
         if(state.Legacy)return FixedGear?0:state.Stroke<=.25f?state.Stroke:.25f+(state.Stroke-.25f)*(Deployed-.25f)/.75f;
-        if(state.ExtendedGear || (!FixedGear && state.Stroke<=Deployed))return state.Stroke;
-        return AtReach(Reach(state.Stroke)/Travel*(PreviousTravel/Travel));
+        if(state.GearVersion>=4 || (!FixedGear && state.Stroke<=Deployed))return state.Stroke;
+        return AtReach(Reach(state.Stroke)/Travel*OldTravel(state)/Travel);
     }
-    // Keep the V2 setpoint on deployed legs to the nearest slider tick.
+    static float OldTravel(DeviceState state)=>state.GearVersion==3?.60f:.375f;
+    // Keep older setpoints on deployed legs to the nearest slider tick.
     // Fully stowed gear can use the new range on its next extension.
     public int SavedLength(DeviceState state)=>
-        Gear && !state.Legacy && !state.ExtendedGear && (FixedGear || state.Stroke>=Deployed)
-        ? (int)Math.Round(state.LengthPercent*.375/.60,MidpointRounding.AwayFromZero)
+        Gear && !state.Legacy && state.GearVersion<4 && (FixedGear || state.Stroke>=Deployed)
+        ? (int)Math.Round(state.LengthPercent*OldTravel(state)/Travel,MidpointRounding.AwayFromZero)
         : state.LengthPercent;
     public bool AtLength(float t,int percent)=>(FixedGear||t>=Deployed)&&
         Math.Abs(Reach(t)/Travel-percent/100f)<=.00501f;
@@ -174,7 +186,7 @@ internal sealed partial record Device
             return At(hub+Vector3.Transform(wheel,heading),heading*roll);
         }
         if(WheelLink(i)){
-            int index=i-Sleeve-1;
+            int index=i-InnerTube-1;
             int tire=index/2;
             var (end,_)=Wheel(tire,t);
             var start=new Vector3(Mini?-.04f:0,0,Large?(tire<2?-.184f:.184f):0);
@@ -190,7 +202,7 @@ internal sealed partial record Device
             return At(hub+Vector3.Transform((start+end)*.5f,heading),heading*q);
         }
         if(stage==0)return At(head+axis*(Raked?.30f:.255f),leg);
-        if(i==Sleeve)return At(head+axis*SleeveCenter(t),leg);
+        if(i>=Sleeve && i<=InnerTube)return At(head+axis*TubeCenter(i-Sleeve,t),leg);
         if(stage==1)return At(hub-axis*(Mini?.201f*k+.11656f:Raked?.225f:.188f),leg*heading);
         if(stage==2)return At(hub,heading);
         if(stage==3)return At(head+Vector3.Transform(k*new Vector3(0,.043f,.1125f),frameTilt),frameTilt);
@@ -235,11 +247,12 @@ internal sealed partial record Device
         return At((a+b2)*.5f,plane*rotation);
     }
     IEnumerable<Vector3> GearHull(int i){
-        if(i==Sleeve){
-            float radius=WidthFactor*(Large?.066f:.055f);
+        if(i>=Sleeve && i<=InnerTube){
+            int tube=i-Sleeve;
+            float radius=WidthFactor*(tube switch {0=>Large?.066f:.055f,1=>Large?.060f:.051f,_=>Large?.054f:.046f});
             foreach(float sign in new[]{-1f,1f})for(int n=0;n<20;n++){
                 float theta=n*MathF.PI/10;
-                yield return Scale*new Vector3(radius*MathF.Cos(theta),sign*SleeveHalf,radius*MathF.Sin(theta));
+                yield return Scale*new Vector3(radius*MathF.Cos(theta),sign*TubeHalf(tube),radius*MathF.Sin(theta));
             }
             yield break;
         }
