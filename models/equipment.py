@@ -3,17 +3,18 @@ from definitions import asset,uid,doc,designs,wing_tiers,glider_sizes
 import json
 from pathlib import Path
 here=Path(__file__).parent
+chute_sizes={'Small':(.5,.5),'Medium':(.5,1.5),'Large':(1.5,1.5)}
 def hardware():
     for family,title,desc in [
         ('GlideL','Telescoping glider wing L','Straight telescoping lift panel, extends left.'),
         ('GlideR','Telescoping glider wing R','Straight telescoping lift panel, extends right.'),
         ('DeltaL','Telescoping swept glider L','Tapered telescoping panel, extends left and aft.'),
         ('DeltaR','Telescoping swept glider R','Tapered telescoping panel, extends right and aft.'),
-        ('Chute','Parachute hatch','Manual deployment or automatic deployment on descent. Feed construction components through the bottom port.'),
+        ('Chute','Parachute hatch','Full drag on deployment. In dense air allow 160, 300 or 500 t per Small, Medium or Large canopy. Feed supplies through the base or any side. Keep the hatch clear.'),
         *[(path+'MainGear',label+' landing gear',desc+' Optional steering up to 55°.')
           for path,label,desc in [('Fixed','Fixed','Always down. Lower and raise adjust strut reach.'),('Down','Vertical','Folds down from an underside bay, then extends.'),('Rake','45°','Sloped doors. The strut angles 30° out from vertical, then extends.'),('Side','Side','Folds down 30° out from vertical, then extends.')]]]:
         handed=family.startswith(('Rake','Side'))
-        for size in (('Small','Large') if family=='Chute' else ('Small','Large','Mini') if family.endswith('Gear') else wing_tiers):
+        for size in (('Small','Medium','Large') if family=='Chute' else ('Small','Large','Mini') if family.endswith('Gear') else wing_tiers):
             yield family+size,family,title+(' R' if handed else ''),desc,size
             if handed:
                 left=family.replace('Main','Left')
@@ -49,13 +50,13 @@ def generate_hardware(base,texts,write_def):
         label='HaxWings · '+title
         tier=size if family=='Chute' else {'Small':'Medium','Large':'Large','Mini':'Small'}[size] if gear else wing_tiers[size]
         large=tier=='Large'
-        mini=tier=='Small' and family!='Chute'
+        mini=tier=='Small'
         texts[name]=label+' · '+tier
         if size=='Small':
             texts[name+'Kind']=label
             texts[name+'Info']=info+' Press R for size.'
             write_def(kind,'Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder',
-                Name=name+'Kind',Description=name+'Info',OrderingPriority=i+1,BlockGroups=[] if hidden else [{'Key':uid(key+'/Group'),'Value':uid(groupPath)}])
+                Name=name+'Kind',Description=name+'Info',OrderingPriority=i+1-int(gear),BlockGroups=[] if hidden else [{'Key':uid(key+'/Group'),'Value':uid(groupPath)}])
         chute=family=='Chute'
         prefix='FabricationBay' if chute else 'BayDoor'
         path=here/'templates'/prefix
@@ -74,7 +75,7 @@ def generate_hardware(base,texts,write_def):
             m=data.get('Manipulator',data)
             if part=='Block':
                 m['UIData']['Name']=name
-                m.update(BlockKind=uid(kind),PlacerDefinition=uid(('Mini' if mini else tier)+'Placement.def'))
+                m.update(BlockKind=uid(kind),PlacerDefinition=uid(('Mini' if mini and family!='Chute' else tier)+'Placement.def'))
                 m['UIData']['Icon']='{G}'+uid(f'{source}/{source}_Icon.png')
                 m['ConsumedResource']['Amount']=1
                 m['PCU']=30
@@ -95,10 +96,18 @@ def generate_hardware(base,texts,write_def):
                 if gear:use['Transform']['Transform']['Position'].update(Y=.125+(.5 if family.startswith('Rake') else .25)*(2 if large else 1)-.01)
                 ports=[use]
                 if chute:
-                    port=next(e['Value'] for e in d['Changed'] if e['Value']['Name']=='ConveyorBeamAPit')
-                    port.update(Name='Conveyor')
-                    port['Transform']['Transform']['Position'].update(X=.125,Y=-.125,Z=.125)
-                    ports.append(port)
+                    w,depth=chute_sizes[size]
+                    # Preserve the existing base socket ID. Each template
+                    # supplies the outward orientation for one mounting face.
+                    sockets={e['Value']['Name']:e['Value'] for e in d['Changed']}
+                    for face,template,x,y,z in [
+                        ('','ConveyorBeamAPit',0,-.25,0),
+                        ('Left','Conveyor-1',-w/2,0,0),('Right','Conveyor1',w/2,0,0),
+                        ('Front','ConveyorBeamAEnd',0,0,-depth/2),('Back','ConveyorBeamBEnd',0,0,depth/2)]:
+                        port=sockets[template]
+                        port.update(Name='Conveyor'+face)
+                        port['Transform']['Transform']['Position'].update(X=.125+x,Y=.125+y,Z=.125+z)
+                        ports.append(port)
                 d.update(Keys=[uid(key+'/'+p['Name']) for p in ports],Changed=[dict(Kind='Insert',Index=j,Value=p) for j,p in enumerate(ports)])
             raw=json.dumps(value).replace('HaxBayDoors_'+prefix,name)
             for a,b in refs.items():raw=raw.replace(a,b)
@@ -111,7 +120,7 @@ def generate_hardware(base,texts,write_def):
             parts='RakeMainGear' if family.startswith('Rake') else 'DownMainGear'
             models=[uid(parts+size+'/Geometry/'+p+'.model') for p in names]
         else:
-            segments=glider_sizes[size][1]
+            segments=0 if chute else glider_sizes[size][1]
             names=['Reefed','Filling','Canopy'] if chute else ['Blade'] if key in fixed else [f'Section{n:02}' for n in range(1,segments+1)]+['Blade','Shutter','Housing']
             models=[uid(key+'/Geometry/'+p+'.model') for p in names]
         ids=','.join(f'new("{j}")' for j in models)

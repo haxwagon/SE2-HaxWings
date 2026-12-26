@@ -103,7 +103,7 @@ def raw_mesh(part,kind,scale,lod):
                     box(G,j*(w*.5-.031),-.012,k*(d*.5-.027),.014,.003,.013)
     elif part=='Sleeve':
         # Paintable end cap, seal bands and a machined sliding tube inside the casting.
-        h=.253 if rake else .216
+        h=.32
         r=.066 if scale==2 else .055
         if lod:lathe([(-h,r,W),(h,r,W)],12 if lod==1 else 8,False)
         else:
@@ -196,6 +196,7 @@ def raw_mesh(part,kind,scale,lod):
     return v,f,[W]*len(m) if lod==2 else m
 
 def ratios(part,kind,S):
+    if part=='Tire':return 1,1,1
     if S<1 and part=='Oleo':return .8,.62,.8
     if part=='Sleeve' and kind.startswith('Rake'):
         k=.75 if S<1 else .5
@@ -203,6 +204,7 @@ def ratios(part,kind,S):
     if kind.startswith('Rake'):
         k=.75 if S<1 else .5
         if part in ('Box','SlopeDoor'):return k,k,1
+        if part in ('Truck','Bogie'):return k,k,1
         if part in ('Leg','HeavyLeg'):return k,.60/.51,k
         if part=='Oleo':return k,.45/.376,k
         if part in ('Stay','Scissors'):return k,1,k
@@ -248,8 +250,7 @@ def gear(folder,key,kind,large,icon):
         blocks.append(col((.018,-.232,0),.464,.036,1.5) if side else col((.232,-.016,0),.036,.46,1.49))
         blocks.extend(col((0,-.002,k*.733),.43,.427,.034) for k in (-1,1))
     def levels(name):
-        if name=='Sleeve' and large and not rake:return (0,1,2)
-        if name=='Tire':return (0,1,3,2) if large and not rake else (0,1,2)
+        if name=='Tire':return (0,1,3,2) if large else (0,1,2)
         if name=='Bogie' and rake:return (0,2)
         if name=='Box' and mini and not fixed:return (0,1,2)
         return (0,1,2) if (large and name in ('Bogie','Leg','HeavyLeg') or name=='Box' and (large and not fixed or kind.startswith('Down'))) else (0,2)
@@ -275,7 +276,7 @@ def gear(folder,key,kind,large,icon):
             if name=='Sleeve':
                 r=S*(.066 if large else .055)
                 hull=[(r*cos(i*pi/10),y*S,r*sin(i*pi/10)) for k in (-1,1)
-                      for y in [k*(.253 if rake else .216)] for i in range(20)]
+                      for y in [k*.32] for i in range(20)]
             elif name=='Tire':
                 r=S*(.146 if large else .163)
                 hull=[(x*S,r*cos(i*pi/10),r*sin(i*pi/10)) for x in (-.042,.042) for i in range(20)]
@@ -297,18 +298,25 @@ def gear(folder,key,kind,large,icon):
     def link(name,a,b):
         show(name,(a+b)*.5,Vector((0,-1,0)).rotation_difference(b-a))
     tilt=Quaternion((0,0,1),pi/6 if side or rake else 0)
-    k0=ratios('Tire',kind,S)[0]
+    k0=ratios('Yoke',kind,S)[0]
     x=.42 if side else .116*k0 if rake else 0
     z=0 if fixed else -.69+.108*k0 if rake else -.582
     top=Vector((x,.08*k0 if rake else 0,z))
-    reach=.375
-    hub=top+tilt@Vector((0,-.875+(.158 if large else .175)*k0-top.y-reach,0))
+    reach=.60
+    radius=.158 if large else .175
+    hub=top+tilt@Vector((0,-.875+radius-top.y+radius*(1-k0)*(1/cos(pi/6)-1)-reach,0))
     x,y,z=hub
     for dz in ((-.184,.184) if bogie else (0,)):
-        for k in ((0,) if mini else (-1,1)):show('Tire',(x+k*.107*k0,y,z+dz*k0))
+        for k in ((0,) if mini else (-1,1)):
+            end=Vector((x+k*.107,y,z+dz))
+            show('Tire',end)
+            if rake:
+                start=Vector((x-(.04 if mini else 0),y,z+dz))
+                joint=(start+end)*.5+Vector((0,sqrt(.185**2-((start-end).length/2)**2),0))
+                link('Stay',start,joint);link('Stay',joint,end)
     show('Bogie' if bogie else 'Truck',hub)
     show('Leg' if not bogie else 'HeavyLeg',top+tilt@Vector((0,-(.30 if rake else .255),0)),tilt)
-    show('Sleeve',top+tilt@Vector((0,-(.29 if rake else .25)-reach,0)),tilt)
+    show('Sleeve',top+tilt@Vector((0,-.354-.375,0)),tilt)
     show('Oleo',hub+tilt@Vector((0,.201*k0+.11656 if mini else .225 if rake else .188,0)),tilt)
     show('Yoke',top+tilt@Vector((0,.043*k0,.1125*k0)),tilt)
     for k in (-1,1):
@@ -318,7 +326,7 @@ def gear(folder,key,kind,large,icon):
         if side or rake:
             p=top+Vector((0,0,(.1125+k*.1125)*k0))
             link('SideCarrier' if side else 'Carrier',p-Vector((.255,0,.076) if side else (.21,0,.108))*k0,p)
-    a=top+tilt@Vector((0,-(.56 if rake else .47)-reach,.054*k0));b=hub+tilt@Vector((0,.20*k0 if mini else .065,.054*k0))
+    a=top+tilt@Vector((0,-(.39 if mini else .43)-reach,.054*k0));b=hub+tilt@Vector((0,.20*k0 if mini else .065,.054*k0))
     mid=(a+b)*.5+Vector((0,0,sqrt(.154**2-((a-b).length/2)**2)))
     link('Scissors',a,mid);link('Scissors',mid,b)
     if not fixed:

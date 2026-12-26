@@ -119,7 +119,7 @@ Every wing has its own control surface. The rounded nose of each moving surface 
 
 ## Symmetry and size
 
-Use **R** to switch between Small, Medium and Large. The previous Medium wings now display Small. The previous Large wings now display Medium. Both retain their geometry and block IDs. The original smallest wings, including the shortest glider cases, have been removed. Replace them before loading older builds with this release. Gear and parachute sizes are unchanged.
+Use **R** to switch between Small, Medium and Large. The previous Medium wings now display Small. The previous Large wings now display Medium. Both retain their geometry and block IDs. The original smallest wings, including the shortest glider cases, have been removed. Replace them before loading older builds with this release. Gear housings retain their dimensions. Parachutes now have a Medium size.
 
 | Dimensions in metres | Small | Medium | Large |
 | --- | ---: | ---: | ---: |
@@ -140,11 +140,11 @@ Enable **Steering on** at the nose and leave the main gear straight. Maximum ste
 | Vertical, 45° and side housings | 0.5 × 0.5 × 1 m | 0.5 × 0.5 × 1.5 m | 1 × 1 × 3 m |
 | Shock travel | 60 mm | 90 mm | 180 mm |
 
-The 45° cases occupy a triangular section inside those dimensions and use smaller wheels to clear the sloped doors. Both the 45° and side mechanisms deploy 30° out from vertical. Check wheel height and lateral clearance when mixing mechanisms or loading older ships.
+The 45° gear uses the same tires and axle spacing as the matching side gear. For stowage the wheels rotate parallel to the flat doors and line up along the triangular bay. Both the 45° and side mechanisms deploy 30° out from vertical. Check wheel height and lateral clearance when mixing mechanisms or loading older ships.
 
-All struts telescope an extra 0.25 m on Small, 0.375 m on Medium and 0.75 m on Large along the leg. Set **Deployed length** in the block control panel. The slider shows pivot-to-axle length before suspension compression. At 0% the leg is down at its shortest reach. At 100% it uses all available travel. Mixed sizes share a percentage and show the resulting length range. A stowed leg remembers your setting for the next deployment. A loaded wheel waits for you to unload and command it again.
+All struts telescope an extra 0.40 m on Small, 0.60 m on Medium and 1.20 m on Large along the leg. Set **Deployed length** in the block control panel. The slider shows pivot-to-axle length before suspension compression. At 0% the leg is down at its shortest reach. At 100% it uses all available travel. Mixed sizes share a percentage and show the resulting length range. A stowed leg remembers your setting for the next deployment. A loaded wheel waits for you to unload and command it again.
 
-**Lower gear** swings the wheels down and then extends the strut. **Raise gear** shortens it before folding the leg and closing the doors. Fixed gear stays down and has **Extend strut** and **Shorten strut** in the control panel. **Stop** holds an intermediate setting. Unload the wheels before changing reach. Previously deployed gear loads at short reach so you can extend it once airborne.
+**Lower gear** swings the wheels down and then extends the strut. **Raise gear** shortens it before folding the leg and closing the doors. Fixed gear stays down and has **Extend strut** and **Shorten strut** in the control panel. **Stop** holds an intermediate setting. Unload the wheels before changing reach. A parked ship keeps its former wheel height on load. The old full extension is about 63% of the new stroke. Unload the wheels before increasing reach.
 
 Keep the entire door sweep and wheel arc clear. **Lower gear**, **Stop**, **Raise gear** and **Toggle brake** are on the cockpit toolbar. Steering centers before motion. Reverse input also brakes.
 
@@ -158,11 +158,37 @@ This revision removes the standalone flap blocks and the old stock suspension co
 
 ## Parachutes
 
-Mount the yellow double hatch facing clear air, with the small conveyor underneath. The small chute has an 8 m canopy and the large a 14 m canopy. In Survival each deployment uses 4 or 12 construction components respectively. The hatch pulls replacements from reachable inventories on its own grid, excluding other flight equipment. Creative skips component costs.
+Mount the yellow double hatch facing clear air. All three housings have a centered 0.5 m conveyor on the underside and each of the four sides. The Medium housing is 0.5 m wide, 1.5 m long and 0.5 m high. Allow 0.25 m more room at each end when replacing the old square Medium housing. Use **R** to select a size.
 
-**Auto off** is the default. Choose a height from 50 to 5,000 m for automatic deployment while descending in air. Height is measured down the gravity vector to the first external collider, which can include a landing deck. **Deploy** also works manually with the automatic setting off or on. There is no runway mode. Allow space for the canopy to trail behind the aircraft. Full inflation takes approximately 1.3 or 2 seconds. A single chute may be inadequate for a heavy ship.
+| Size | Canopy diameter | Full inflation | Construction components | Suggested mass per chute at full strength |
+| --- | --- | --- | --- | --- |
+| Small | 8 m | 1.3 s | 4 | 160 t |
+| Medium | 11 m | 1.65 s | 8 | 300 t |
+| Large | 14 m | 2 s | 12 | 500 t |
 
-A blocked clearance check cancels deployment before consuming supplies. The fabric uses sampled lines and a rim and crown clearance check. It can snag and cut away. This is an approximation of cloth contact, so thin obstacles and fast impacts may be missed. **Cut & repack** disarms automatic deployment. The chute also releases after the grid remains near rest for two seconds.
+Manual and automatic deployments always use the full drag curve as the canopy inflates. Drag scales with canopy area and the square of airspeed. For runway braking, deploy a symmetric pair after touchdown. In still air at 0.83 kg/m³, two Small, Medium or Large canopies slow a 146.5 t ship from 300 to 72 km/h in about 52, 50 or 49 m respectively. These estimates exclude wheel braking, wing drag and reverse thrust.
+
+For emergency descent, start with **one Large per 500 tonnes**, rounding up the loaded mass of all connected grids. Balance the hatches around the center of mass. At 0.83 kg/m³ with no wind, one Large per 500 t gives about 9.2 m/s at 1 g and 13 m/s at 2 g. A centered Large on a 293 t ship gives about 7.0 m/s at 1 g. Use extra canopies for thinner air or a gentler landing. A speed below 20 m/s can still damage the ship.
+
+**Auto off** is the default. Select a height from 50 to 5,000 m. Each hatch arms once it measures clearance **above** the setting and fires on descent at or below that height in moving air. It checks terrain and external landing decks under the hatch, ignoring attached grids. The planet surface estimate can miss terrain edits. **Deploy** on the toolbar or in the terminal fires immediately if the hatch is powered, packed and clear, including after a cut below the selected height. Manual launch needs no ground reading, speed or atmosphere. Drag still needs airflow.
+
+For a 300 m/s vertical dive start at 1,000 m or higher in dense air. The 2 g test used about 607 m to slow below 20 m/s at the rated mass. Thin air, wind, rotation, obstacles and late deployment can increase the risk.
+
+In Survival the hatch pulls supplies through any of its five conveyors from reachable inventories on its own grid, excluding other flight equipment. World or personal Creative mode provides unlimited packs, even with an empty inventory.
+
+Select a hatch in the terminal for supply, arming height, ground clearance and deployment issues. A covered hatch reports the obstruction before deployment. To drive status lights, select a parachute in an Event Controller using one of the following stock conditions.
+
+| Condition | Parachute signal |
+| --- | --- |
+| Weapon Ammo above 50% | A pack is available in the closed hatch. Reads 100% or 0%. |
+| Sensor Active | The hatch is packed, armed by altitude and has no known fault. |
+| Door Opened | The chute is deploying or open. |
+
+For a green ready light, set **Sensor Active** to turn the light on for True and off for False. Deployment clears the ready signal. Cutting and repacking restores the pack signal once supplies are available, including immediately in Creative.
+
+The chute bursts straight out of the yellow door, then trails into the airflow as it fills. Only a block on the same grid in the first 0.25 m layer directly over the door obstructs launch. A covered hatch keeps its supplies. Nearby wings and armor can visually intersect the fabric without cutting the chute away.
+
+**Cut & repack** keeps the selected height and clears arming. The hatch must measure clearance above the setting again before the next automatic deployment. Only **Off** clears the height. The chute also releases after the grid remains near rest for two seconds.
 
 ## Verification
 

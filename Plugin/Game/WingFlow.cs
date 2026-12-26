@@ -12,6 +12,26 @@ internal struct AirStep
     internal Vector3D Lift;
     internal double Drag;
     internal int Steps;
+    double canopyRate;
+    internal void Tow(in RigidBodyMassProperties mass,in WorldTransform pose,Vector3D center,
+        Vector3D at,Vector3D velocity,Canopy canopy,double density,double inflation,double dt){
+        double speed=velocity.Length();
+        if(!(speed>0))return;
+        double rate=canopy.Drag(density,speed,inflation)*dt/speed;
+        canopyRate+=rate;
+        Push(mass,pose,center,at,-velocity*rate);
+    }
+    internal void AddCanopies(in AirStep tow,double kg){
+        if(!(tow.canopyRate>0))return;
+        // Limit the combined impulse smoothly to the available momentum.
+        // Preserve each hatch's share of the torque, including on subgrids.
+        double ratio=tow.canopyRate/kg;
+        double factor=1/Math.Sqrt(1+ratio*ratio);
+        impulse+=tow.impulse*factor;
+        moment+=tow.moment*factor;
+        delta.LinearVelocity+=tow.delta.LinearVelocity*(float)factor;
+        delta.AngularVelocity+=tow.delta.AngularVelocity*(float)factor;
+    }
     internal void Push(in RigidBodyMassProperties mass,in WorldTransform pose,Vector3D center,Vector3D at,Vector3D change)
     {
         double n=change.LengthSquared();

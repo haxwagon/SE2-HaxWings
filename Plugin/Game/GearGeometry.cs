@@ -19,11 +19,11 @@ internal sealed partial record Device
     public float Hand=>Name.Contains("LeftGear",StringComparison.Ordinal)?-1:1;
     public float WidthFactor=>Raked?(Mini?.75f:.5f):1;
     public float CaseFactor=>Raked?WidthFactor:Mini?1.5f:1;
-    public float TireRadius=>Scale*WidthFactor*(Large?.158f:.175f);
+    public float TireRadius=>Scale*(Large?.158f:.175f);
     // The unpowered rigid compound has no rolling degree of freedom. Only
     // the inner hub is rigid. The tread is handled by the suspension sweep.
     public float HubRadius=>TireRadius*.64f;
-    public float HalfTread=>.042f*WidthFactor*Scale;
+    public float HalfTread=>.042f*Scale;
     public IEnumerable<Vector3> TireEnvelope(float radius){
         foreach(float side in new[]{-1f,1f})for(int k=0;k<32;k++){
             float a=k*MathF.Tau/32;
@@ -34,32 +34,51 @@ internal sealed partial record Device
     public float Steering(float input,float speed,int mode)=>Steers(mode)?
         Math.Clamp(input,-1,1)*SteeringLimit*Math.Clamp(7/Math.Max(7,Math.Abs(speed)),.12f,1):0;
     public bool SwingOut=>Raked||SideGear;
-    public int LegParts=>SwingOut?13:11;
-    public int Sleeve=>Wheels+LegParts-1;
+    public int LegParts=>(SwingOut?13:11)+(Raked?2*Wheels:0);
+    public int Sleeve=>Wheels+(SwingOut?12:10);
+    public bool WheelLink(int i)=>Raked&&i>Sleeve&&!Door(i);
     public int Doors=>FixedGear?0:Raked?4:2;
     public bool Door(int i)=>Gear&&!FixedGear&&i>=Wheels+LegParts;
     public int GearModel(int i){
         if(i<Wheels)return 0;
         if(Door(i))return Models.Length-1;
+        if(WheelLink(i))return 5;
         if(i==Sleeve)return FixedGear?Models.Length-1:Models.Length-2;
         int j=i-Wheels;
         return j<4?j+1:j<8?5:j<10?6:7;
     }
     public float Opening(float t)=>Math.Clamp(t/.25f,0,1);
     public const float Deployed=.8f;
-    public const float Travel=.375f;
+    public const float Travel=.60f;
+    const float PreviousTravel=.375f;
+    public const float SleeveHalf=.32f;
+    public float SleeveCenter(float t)=>.034f+SleeveHalf+Reach(t)*(PreviousTravel/Travel);
     public float Stroke(float t)=>FixedGear?1:Math.Clamp((t-.25f)/(Deployed-.25f),0,1);
     // The animation is eased. Invert it so the requested percentage is physical travel.
-    public float LowerLimit(int percent){
-        float u=Math.Clamp(percent,0,100)/100f;
+    public float LowerLimit(int percent)=>AtReach(Math.Clamp(percent,0,100)/100f);
+    float AtReach(float u){
         float t=u is 0 or 1?u:.5f-MathF.Sin(MathF.Asin(1-2*u)/3);
         return FixedGear?t:Deployed+(1-Deployed)*t;
     }
     public float Reach(float t)=>Travel*Ease(FixedGear?t:Math.Clamp((t-Deployed)/(1-Deployed),0,1));
     // Preserve the previous wheel height when a deployed ship is loaded on the ground.
-    public float SavedStroke(DeviceState state)=>!Gear||!state.Legacy?state.Stroke:FixedGear?0:
-        state.Stroke<=.25f?state.Stroke:.25f+(state.Stroke-.25f)*(Deployed-.25f)/.75f;
-    public float RadiusToAxle=>.875f-TireRadius/Scale+(Raked?.08f*WidthFactor:0);
+    public float SavedStroke(DeviceState state){
+        if(!Gear)return state.Stroke;
+        if(state.Legacy)return FixedGear?0:state.Stroke<=.25f?state.Stroke:.25f+(state.Stroke-.25f)*(Deployed-.25f)/.75f;
+        if(state.ExtendedGear || (!FixedGear && state.Stroke<=Deployed))return state.Stroke;
+        return AtReach(Reach(state.Stroke)/Travel*(PreviousTravel/Travel));
+    }
+    // Keep the V2 setpoint on deployed legs to the nearest slider tick.
+    // Fully stowed gear can use the new range on its next extension.
+    public int SavedLength(DeviceState state)=>
+        Gear && !state.Legacy && !state.ExtendedGear && (FixedGear || state.Stroke>=Deployed)
+        ? (int)Math.Round(state.LengthPercent*.375/.60,MidpointRounding.AwayFromZero)
+        : state.LengthPercent;
+    public bool AtLength(float t,int percent)=>(FixedGear||t>=Deployed)&&
+        Math.Abs(Reach(t)/Travel-percent/100f)<=.00501f;
+    // Move the axle up the 30 degree leg by the radius gained at the tread.
+    public float RadiusToAxle=>.875f-TireRadius/Scale+(Raked?
+        .08f*WidthFactor-(1-WidthFactor)*TireRadius/Scale*(1/.8660254f-1):0);
     static float Ease(float u)=>u*u*(3-2*u);
     public float Fold(float t)=>SideGear?Ease(Math.Clamp((Stroke(t)-.24f)/.76f,0,1)):
         Raked?Math.Clamp((Stroke(t)-.34f)/.66f,0,1):Stroke(t);
@@ -88,8 +107,33 @@ internal sealed partial record Device
     Quaternion Reflect(Quaternion q)=>new(q.X,Hand*q.Y,Hand*q.Z,q.W);
     public Quaternion Leg(float t)=>Reflect(RightLeg(t));
     Quaternion RightLeg(float t)=>CarrierFrame(t)*Pitch((Fold(t)-1)*MathF.PI*.5f);
+    static float Phase(float stroke,float start,float end)=>Ease(Math.Clamp((stroke-start)/(end-start),0,1));
+    // Retract the axle carriage to center the longitudinal wheel rack.
+    float AxleDistance(float t,float compression){
+        float length=RadiusToAxle+Reach(t)-compression;
+        if(!Raked)return length;
+        float folded=.69f-.108f*WidthFactor;
+        return folded+(length-folded)*Phase(Stroke(t),.36f,.55f);
+    }
     public Vector3 Hub(float t,float compression=0)=>Origin+Scale*(Bearing(t)+
-        Vector3.Transform(-Vector3.UnitY,Leg(t))*(RadiusToAxle+Reach(t)-compression));
+        Vector3.Transform(-Vector3.UnitY,Leg(t))*AxleDistance(t,compression));
+    // The flat door has room for one row. Carry the tires through the
+    // opening on their sides, stand them up, then close the gaps fore/aft
+    // only after the paired tires have separated across the axle.
+    (Vector3,Quaternion) Wheel(int i,float t){
+        var deployed=Mini?Vector3.Zero:new Vector3((i%2==0?-1:1)*.107f,0,Large?(i<2?-.184f:.184f):0);
+        if(!Raked)return (deployed,Quaternion.Identity);
+        float s=Stroke(t);
+        float rotate=Phase(s,.13f,.24f),spread=Phase(s,.24f,.30f),close=Phase(s,.30f,.39f);
+        float pitch=Large?.324f:.364f;
+        float row=(i-(Wheels-1)*.5f)*pitch;
+        float depth=Mini?.078f:.056f;
+        var packed=new Vector3(.304f*WidthFactor-depth,depth-.08f*WidthFactor,row);
+        var clear=new Vector3(.026f,-.065f,row);
+        var offset=Vector3.Lerp(packed,clear,Phase(s,0,.13f));
+        offset.X+=deployed.X*spread;
+        return (Vector3.Lerp(offset,deployed,close),Roll((rotate-1)*MathF.PI*.25f));
+    }
     public (Vector3 Offset,Quaternion Rotation) GearPose(int i,float t,float yaw=0,float compression=0){
         // Reflect the mechanism about the case center, keeping pilot yaw in the ship frame.
         var (p,q)=RightPose(i,t,Hand*yaw,compression);
@@ -122,15 +166,31 @@ internal sealed partial record Device
         float k=WidthFactor;
         var axis=Vector3.Transform(-Vector3.UnitY,leg);
         var slide=Reach(t);
-        var hub=head+axis*(RadiusToAxle+slide-compression);
+        var hub=head+axis*AxleDistance(t,compression);
         var heading=Quaternion.CreateFromAxisAngle(Vector3.UnitY,yaw);
         (Vector3,Quaternion) At(Vector3 p,Quaternion rot)=>(Origin+Scale*p,rot);
         if(i<Wheels){
-            var wheel=Mini?Vector3.Zero:k*new Vector3((i%2==0?-1:1)*.107f,0,Wheels==2?0:(i<2?-.184f:.184f));
-            return At(hub+Vector3.Transform(wheel,heading),heading);
+            var (wheel,roll)=Wheel(i,t);
+            return At(hub+Vector3.Transform(wheel,heading),heading*roll);
+        }
+        if(WheelLink(i)){
+            int index=i-Sleeve-1;
+            int tire=index/2;
+            var (end,_)=Wheel(tire,t);
+            var start=new Vector3(Mini?-.04f:0,0,Large?(tire<2?-.184f:.184f):0);
+            var delta=end-start;
+            // Two equal pinned stays fold above the truck on deployment.
+            var across=Vector3.Cross(delta,Vector3.UnitY);
+            var outward=Vector3.Normalize(Vector3.Cross(across,delta));
+            var joint=(start+end)*.5f+outward*MathF.Sqrt(Math.Max(0,.185f*.185f-delta.LengthSquared()*.25f));
+            if(index%2==0)end=joint;else start=joint;
+            var dir=Vector3.Normalize(end-start);
+            var q=Quaternion.CreateFromAxisAngle(Vector3.UnitY,MathF.Atan2(dir.X,dir.Z))*
+                Pitch(-MathF.Acos(Math.Clamp(-dir.Y,-1,1)));
+            return At(hub+Vector3.Transform((start+end)*.5f,heading),heading*q);
         }
         if(stage==0)return At(head+axis*(Raked?.30f:.255f),leg);
-        if(i==Sleeve)return At(head+axis*((Raked?.29f:.25f)+slide),leg);
+        if(i==Sleeve)return At(head+axis*SleeveCenter(t),leg);
         if(stage==1)return At(hub-axis*(Mini?.201f*k+.11656f:Raked?.225f:.188f),leg*heading);
         if(stage==2)return At(hub,heading);
         if(stage==3)return At(head+Vector3.Transform(k*new Vector3(0,.043f,.1125f),frameTilt),frameTilt);
@@ -156,7 +216,7 @@ internal sealed partial record Device
             // Leave at least .02 of pin separation at full compression.
             // On small legs the former upper mount crossed the hub pin
             // during taxi, reversing the knee and its rigid collider.
-            float upper=Raked?(Mini?.535f:.56f):(Mini?.39f:.47f);
+            float upper=Mini?.39f:.43f;
             a1=head+axis*(upper+slide)+aft*(.054f*k);
             a2=hub-axis*(Mini?.20f*k:.065f)+aft*(.054f*k);
             normal=Vector3.Transform(Vector3.UnitX,leg*heading);
@@ -179,17 +239,17 @@ internal sealed partial record Device
             float radius=WidthFactor*(Large?.066f:.055f);
             foreach(float sign in new[]{-1f,1f})for(int n=0;n<20;n++){
                 float theta=n*MathF.PI/10;
-                yield return Scale*new Vector3(radius*MathF.Cos(theta),sign*(Raked?.253f:.216f),radius*MathF.Sin(theta));
+                yield return Scale*new Vector3(radius*MathF.Cos(theta),sign*SleeveHalf,radius*MathF.Sin(theta));
             }
             yield break;
         }
         int j=GearModel(i);
         if(j<=2){
-            float r=j==0?TireRadius/Scale-.012f*WidthFactor:j==1?WidthFactor*(Large?.093f:.073f):.049f*(Mini?.8f:WidthFactor);
+            float r=j==0?TireRadius/Scale-.012f:j==1?WidthFactor*(Large?.093f:.073f):.049f*(Mini?.8f:WidthFactor);
             float half=j==1?(Raked?.30f:.255f):Mini?.11656f:Raked?.225f:.188f;
             foreach(float side in new[]{-1f,1f})for(int k=0;k<20;k++){
                 float a=k*MathF.Tau/20,u=r*MathF.Cos(a),v=r*MathF.Sin(a);
-                yield return Scale*(j==0?new Vector3(side*.042f*WidthFactor,u,v):new Vector3(u,side*half,v));
+                yield return Scale*(j==0?new Vector3(side*.042f,u,v):new Vector3(u,side*half,v));
             }
             yield break;
         }
@@ -203,6 +263,6 @@ internal sealed partial record Device
         float w=Door(i)?CaseFactor:WidthFactor;
         float h=j is 5 or 6||Door(i)&&!Raked?1:WidthFactor;
         foreach(float x in new[]{-1f,1f})foreach(float y in new[]{-1f,1f})foreach(float z in new[]{-1f,1f})
-            yield return Scale*new Vector3(.5f*w*x*dims.X,h*(y*dims.Y*.5f+(j==3&&Mini?.095f:0)),.5f*z*dims.Z*(Door(i)?1:WidthFactor));
+            yield return Scale*new Vector3(.5f*w*x*dims.X,h*(y*dims.Y*.5f+(j==3&&Mini?.095f:0)),.5f*z*dims.Z*(Door(i)||j==3?1:WidthFactor));
     }
 }

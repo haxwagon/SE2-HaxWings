@@ -25,7 +25,31 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
     public float Extension(float t)=>Glider?Math.Clamp((t-DoorPhase)/(1-DoorPhase),0,1):t;
     public int Parts=>Gear?Wheels+LegParts+Doors:Glider?2*Sections+2:1;
     public Guid Model(int i)=>Models[Gear?GearModel(i):Shutter(i)?Sections+1:Glider?Math.Min(i,Sections):i];
-    public string Size=>Large?"large":Mini||Chute?"small":"medium";
+    public string Size=>Large?"large":Mini?"small":"medium";
+    public Canopy CanopySpec=>Large?Canopy.Large:Mini?Canopy.Small:Canopy.Medium;
+    // AABB bounds are inclusive. Collapse only the hatch-normal axis to
+    // the single adjacent layer, preserving the entire rotated door footprint.
+    internal static (Vector3I Min,Vector3I Max) HatchLayer(Vector3I lo,Vector3I hi,Vector3I up){
+        if(up.X!=0)lo.X=hi.X=up.X>0?hi.X+1:lo.X-1;
+        if(up.Y!=0)lo.Y=hi.Y=up.Y>0?hi.Y+1:lo.Y-1;
+        if(up.Z!=0)lo.Z=hi.Z=up.Z>0?hi.Z+1:lo.Z-1;
+        return (lo,hi);
+    }
+    internal static Quaternion CanopyRotation(Vector3 n,float inflation){
+        // The reefed canopy launches along local +Y. Blend into the slipstream
+        // while filling, keeping the lines on the exposed side of the hatch.
+        if(inflation<=.4f)return Quaternion.Identity;
+        if(n.Y<.52f){
+            float horizontal=MathF.Sqrt(n.X*n.X+n.Z*n.Z);
+            if(horizontal<.001f)return Quaternion.Identity;
+            float radial=MathF.Sqrt(1-.52f*.52f)/horizontal;
+            n=new(n.X*radial,.52f,n.Z*radial);
+        }
+        float scale=MathF.Sqrt(2*(1+Math.Clamp(n.Y,-1,1)));
+        var trailing=new Quaternion(n.Z/scale,0,-n.X/scale,scale*.5f);
+        float t=Math.Clamp((inflation-.4f)/.4f,0,1);
+        return Quaternion.Slerp(Quaternion.Identity,trailing,t*t*(3-2*t));
+    }
     public string? Mate=>Name switch{
         "GlideL" or "GlideR" or "DeltaL" or "DeltaR" or "TipL" or "TipR" or "SweepL" or "SweepR"
             =>Name[..^1]+(Side<0?"R":"L"),
@@ -155,7 +179,7 @@ internal sealed partial record Device(string Name,bool Large,Guid Composition,Gu
     }
     public int Obstruction(float from,float to,Func<int,float,bool> clear,int minimumSteps=1){
         // The fold now finishes before the final telescoping stage.
-        float reach=Gear?Scale*(FixedGear?.6f:7f):Glider?(Sections*.426f+.025f)/(1-DoorPhase):BladeDepth;
+        float reach=Gear?Scale*(FixedGear?.9f:Raked?18f:7f):Glider?(Sections*.426f+.025f)/(1-DoorPhase):BladeDepth;
         int steps=Math.Max(minimumSteps,(int)MathF.Ceiling(MathF.Abs(to-from)*reach/.025f));
         for(int s=1;s<=steps;s++)
             for(int i=0;i<Parts;i++)

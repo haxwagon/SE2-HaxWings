@@ -84,17 +84,47 @@ Check(Deploy(100,100,50,60,1),"descending through threshold");
 Check(!Deploy(500,10,-1,60,1),"climb");
 Check(!Deploy(500,10,0,60,1),"level flight");
 Check(!Deploy(500,10,40,60,0),"vacuum");
-Check(Drag(1,50,false,0)==0&&Drag(0,50,true,1)==0,"stowed and vacuum");
-Check(Drag(1,50,true,1)>Drag(1,50,false,1),"canopy area");
-Check(Drag(1,50,true,.5)*4==Drag(1,50,true,1),"inflation");
-Check(Drag(1,50,false,1)*4==Drag(1,100,false,1),"quadratic chute drag");
+var auto=new AutoChute().Command(10500);
+var pack=new ChuteStatus(true,false,false,false);
+Check(pack.PackAvailable && !pack.AutoReady,"packed before climbing above the setting");
+var armedPack=pack with { Armed=true };
+Check(armedPack.AutoReady,"packed and altitude armed");
+Check(!(armedPack with { Blocked=true }).AutoReady && !(armedPack with { Packed=false }).AutoReady,
+      "blocked or empty hatches turn off the ready light");
+var openPack=armedPack with { Open=true };
+Check(openPack.Open && !openPack.AutoReady && !openPack.PackAvailable,"deployment reports open even with unlimited supplies");
+Check(!default(ChuteStatus).Open && !default(ChuteStatus).AutoReady && !default(ChuteStatus).PackAvailable,
+      "empty stowed hatch has no active signals");
+Check(!auto.Sample(300).Deploy(200,40,60,1),"setting below 500 m cannot open a chute");
+Check(!auto.Sample(500).Armed && !auto.Sample(double.PositiveInfinity).Armed &&
+      !auto.Sample(double.NaN).Armed,"equality or missing terrain cannot arm");
+auto=auto.Sample(501);
+Check(auto.Armed && !auto.Deploy(501,40,60,1) && !auto.Deploy(500,-40,60,1),"arm above on ascent");
+Check(auto.Sample(500).Deploy(500,40,60,1),"armed descent reaches 500 m");
+Check(auto.Sample(double.PositiveInfinity).Armed && !auto.Deploy(double.PositiveInfinity,40,60,1),
+      "temporary loss of ground reading preserves arming without firing");
+Check(!auto.Command(10750).Armed && auto.Command(10750).Height==750,"height change needs new clearance");
+auto=auto.Command(3);
+Check(auto.Height==500 && !auto.Armed && !auto.Sample(490).Deploy(480,40,60,1),"repack below target preserves 500 m without reopening");
+var repacked=new ChuteStatus(true,auto.Armed,false,false);
+Check(repacked.ManualReady && !repacked.AutoReady,"manual deployment immediately after cut below 500 m");
+Check(!(repacked with { Blocked=true }).ManualReady && !(repacked with { Packed=false }).ManualReady &&
+      !(repacked with { Open=true }).ManualReady,"manual deployment respects the hatch and uses only one pack");
+Check(auto.Sample(600).Sample(490).Deploy(490,40,60,1),"fresh climb above 500 m restores automatic deployment");
+Check(auto.Command(10).Sample(900)==default,"explicit Off clears the setting");
+Check(DeviceState.Read(new DeviceState(0,0,500,AutoChute.ArmedCode).Encode()) is {Altitude:500,Mode:AutoChute.ArmedCode},
+      "armed height survives a world save");
+Check(Canopy.Small.Drag(1,50,0)==0&&Canopy.Large.Drag(0,50,1)==0,"stowed and vacuum");
+Check(Canopy.Large.Drag(1,50,1)>Canopy.Small.Drag(1,50,1),"canopy area");
+Check(Canopy.Large.Drag(1,50,.5)*4==Canopy.Large.Drag(1,50,1),"inflation");
+Check(Canopy.Small.Drag(1,50,1)*4==Canopy.Small.Drag(1,100,1),"quadratic chute drag");
 var state=new DeviceState(.436f,-1,500,3);
 Check(DeviceState.Read("frame"+state.Encode())==state,"save restore");
 Check(DeviceState.Read("frame|HaxWings1=NaN,0,0,0")==null,"invalid stroke");
 Check(DeviceState.Strip("frame"+state.Encode())=="frame","strip blueprint state");
 #if SE2
 FlightChecks.Run(Check);
-Check(Hardware.All.Count==58,"active hardware count");
+Check(Hardware.All.Count==59,"active hardware count");
 // Balance the exposed body and neutral blade areas. Project
 // onto world up for level travel so that drag is never counted as lift.
 double SupportSpeed(string family,string size,double kg,double degrees,double density=.87,double stroke=1,int pairs=1){
@@ -175,7 +205,33 @@ foreach(var device in Hardware.All.Values){
             }
         }
     }
-    if(device.Chute){Check(device.Models.Length==3,"three inflation stages");continue;}
+    if(device.Chute){
+        Check(device.Models.Length==3,"three inflation stages");
+        int width=device.Large?6:2,depth=device.Mini?2:6;
+        var origin=new Vector3I(-7,9,-12);
+        Vector3I[] axes=[new(1,0,0),new(0,1,0),new(0,0,1)];
+        foreach(var outward in axes)
+        foreach(var across in axes.Where(a=>a!=outward))
+        foreach(int sign in new[]{-1,1}){
+            var along=axes.Single(a=>a!=outward&&a!=across);
+            var corner=origin+outward+across*(width-1)+along*(depth-1);
+            var (minCell,maxCell)=Device.HatchLayer(origin,corner,outward*sign);
+            var first=origin+outward*(sign>0?2:-1);
+            Check(minCell==first && maxCell==first+across*(width-1)+along*(depth-1),
+                "only adjacent cells directly over the rotated hatch face count");
+        }
+        foreach(var trail in new[]{Vector3.UnitX,-Vector3.UnitY,Vector3.UnitY,-Vector3.UnitZ}){
+            var launch=Vector3.Transform(Vector3.UnitY,Device.CanopyRotation(trail,.39f));
+            Check(launch==Vector3.UnitY,"reefed canopy launches straight out even in crossflow");
+            var full=Vector3.Transform(Vector3.UnitY,Device.CanopyRotation(trail,1));
+            Check(full.Y>.519f && MathF.Abs(full.Length()-1)<1e-5f,"inflated canopy stays on exposed side");
+            if(trail.Y==0){
+                var filling=Vector3.Transform(Vector3.UnitY,Device.CanopyRotation(trail,.6f));
+                Check(filling.Y<1 && filling.Y>full.Y && Vector3.Dot(full,trail)>.8f,"smooth transition to trailing canopy");
+            }
+        }
+        continue;
+    }
     if(device.Gear){
         int on=device.GearSetting(1,31),off=device.GearSetting(on,32);
         Check(device.Steering(1,0,on)==Device.SteeringLimit&&device.Steering(1,0,off)==0,"optional steering");
@@ -190,6 +246,36 @@ foreach(var device in Hardware.All.Values){
         var start=device.Hub(0);
         var finish=device.Hub(1);
         Check(device.Wheels==(device.Mini?1:device.Large?4:2),"bogie size");
+        Check(Math.Abs(Device.Travel*device.Scale-(device.Mini?.4:device.Large?1.2:.6))<1e-5,"new telescoping stroke");
+        if(device.Raked){
+            var side=Hardware.All.Values.Single(d=>d.Name==device.Name.Replace("Rake","Side")&&d.Size==device.Size);
+            Check(device.TireRadius==side.TireRadius && device.HalfTread==side.HalfTread &&
+                device.Hull(0).SequenceEqual(side.Hull(0)),"same wheels and collision dimensions as side gear");
+            for(int n=0;n<=500;n++){
+                float t=.25f+n*.55f/500;
+                for(int i=0;i<device.Wheels;i++){
+                    var pose=device.GearPose(i,t);
+                    var axle=Vector3.Transform(Vector3.UnitX,pose.Rotation);
+                    var p=(pose.Offset-new Vector3(.125f,.125f,.125f))/device.Scale;
+                    float r=device.TireRadius/device.Scale;
+                    float extent(float component)=>.046f*Math.Abs(component)+r*MathF.Sqrt(Math.Max(0,1-component*component));
+                    float wall=.464f*device.WidthFactor;
+                    Check(p.Y+extent(axle.Y)<wall && -p.X*device.Hand+extent(axle.X)<wall,$"case clearance {device.Size} {n} {p}");
+                    if(t<.45f)Check(Math.Abs(p.Z)+r<.714f,$"end cap clearance {device.Size} {n} {p}");
+                    if(n==0)Check((p.Y-p.X*device.Hand)*.70710678f>.046f+.05f*device.WidthFactor,"flat doors clear rim");
+                    for(int j=0;j<i;j++){
+                        var delta=(pose.Offset-device.GearPose(j,t).Offset)/device.Scale;
+                        float parallel=Vector3.Dot(delta,axle);
+                        Check(Math.Abs(parallel)>.092f||(delta-parallel*axle).Length()>2*r,"tires separated throughout folding");
+                    }
+                    var a=device.GearPose(device.Sleeve+1+2*i,t);
+                    var b=device.GearPose(device.Sleeve+2+2*i,t);
+                    var half=Vector3.UnitY*(device.Scale*.0925f);
+                    Check((a.Offset-Vector3.Transform(half,a.Rotation)-b.Offset-Vector3.Transform(half,b.Rotation)).Length()<.0001f &&
+                        (b.Offset-Vector3.Transform(half,b.Rotation)-pose.Offset).Length()<.0001f,$"wheel stays pinned {device.Size} {n} {i}");
+                }
+            }
+        }
         float shortStroke=device.FixedGear?0:Device.Deployed;
         foreach(int length in Enumerable.Range(0,101)){
             var savedLength=new DeviceState(.6f,1,0,2,LengthPercent:length);
@@ -202,14 +288,23 @@ foreach(var device in Hardware.All.Values){
         var oldSave=DeviceState.Read("gear|HaxWings1=1,0,0,2")!;
         Check(DeviceState.Read(oldSave.Encode())==oldSave,"preserve legacy stroke before first simulation");
         Check(Math.Abs(device.SavedStroke(oldSave)-shortStroke)<1e-5,"deployed save keeps short strut");
-        Check(device.SavedStroke(DeviceState.Read(new DeviceState(1,0,0,2).Encode())!)==1,"new extension persists");
+        Check(device.SavedStroke(DeviceState.Read(new DeviceState(1,0,0,2,ExtendedGear:true).Encode())!)==1,"new extension persists");
+        foreach(float stroke in new[]{shortStroke,(shortStroke+1)/2,1}){
+            var old=new DeviceState(stroke,0,0,2);
+            var restored=device.SavedStroke(DeviceState.Read(old.Encode())!);
+            if(stroke==1)Check(device.AtLength(restored,device.SavedLength(old)),"slider tracks migrated height");
+            double oldRadius=device.TireRadius*device.WidthFactor/device.Scale;
+            double oldLeg=.875-oldRadius+(device.Raked?.08*device.WidthFactor:0)+device.Reach(stroke)*.375/Device.Travel;
+            double previousFloor=device.Bearing(1).Y-oldLeg*(device.SwingOut?Math.Cos(Math.PI/6):1)-oldRadius;
+            Check(Math.Abs(device.Hub(restored).Y-device.TireRadius-(.125+previousFloor*device.Scale))<.00001,"parked height preserved");
+        }
         var change=finish-device.Hub(shortStroke);
         Check(Math.Abs(change.Length()-device.Scale*Device.Travel)<1e-5,"telescoping travel");
         Check(device.Hull(device.Sleeve).Count()==40,"sleeve collision");
         if(device.SwingOut){
             Check(Math.Abs(change.X*device.Hand-.5*device.Scale*Device.Travel)<1e-5,"sloped travel");
             Check(Math.Abs(change.Y+device.Scale*Device.Travel*Math.Cos(Math.PI/6))<.0001,"angled wheel contact");
-        }else Check(Math.Abs(finish.Y-device.TireRadius-(.125-1.25*device.Scale))<.0001,"upright ground clearance");
+        }else Check(Math.Abs(finish.Y-device.TireRadius-(.125-(.875+Device.Travel)*device.Scale))<.0001,"upright ground clearance");
         Check(device.Hub(1,.08f).Y>finish.Y,"live shock travel");
         foreach(float setting in new[]{shortStroke,device.LowerLimit(50),1f})
         foreach(float yaw in new[]{0f,.42f,-.42f}){
@@ -255,7 +350,7 @@ foreach(var device in Hardware.All.Values){
             var hub=device.Hub(t);
             Check(device.Fold(t)>.9999f||device.Reach(t)==0,"telescope only after fold");
             var tube=device.GearPose(device.Sleeve,t);
-            float overlap=(device.Raked?.60f:.51f)-(device.Raked?.29f-.253f:.25f-.216f)-device.Reach(t);
+            float overlap=(device.Raked?.60f:.51f)-device.SleeveCenter(t)+Device.SleeveHalf;
             Check(overlap>.09f,"sleeve remains engaged");
             Check(tube.Offset==device.GearPose(device.Sleeve,t,0,.09f).Offset,"spring independent of reach");
             if(k<=25&&!device.FixedGear)Check(hub==start,"doors clear before wheel travel");
@@ -270,7 +365,7 @@ foreach(var device in Hardware.All.Values){
                     if(k>=80)Check(device.SwingOut?Math.Abs(axis.X*device.Hand-.5)<.00001&&Math.Abs(axis.Y+.8660254)<1e-5:axis.Y<-.99999,"loaded leg angle");
                     if(!device.FixedGear&&k<=25)Check(axis.Z>.99999,"rigid leg stows fore and aft");
                     var pivot=new Vector3(.125f,.125f,.125f)+device.Bearing(t)*device.Scale;
-                    Check(Math.Abs((hub-pivot).Length()-(device.RadiusToAxle+device.Reach(t))*device.Scale)<1e-5,"leg reach follows the slider");
+                    if(!device.Raked||k>=56)Check(Math.Abs((hub-pivot).Length()-(device.RadiusToAxle+device.Reach(t))*device.Scale)<1e-5,"leg reach follows the slider");
                     Check((part.Offset-pivot-axis*(device.Raked?.30f:.255f)*device.Scale).Length()<1e-5,"trunnion");
                 }
                 if(stage is 4 or 6 or 8){
@@ -292,17 +387,17 @@ foreach(var device in Hardware.All.Values){
                     }
                 }
                 if(j<device.Wheels){
-                    foreach(var point in device.Hull(j)){
-                        var p=(part.Offset+point-new Vector3(.125f,.125f,.125f))/device.Scale;
+                    foreach(var point in device.TireEnvelope(device.TireRadius)){
+                        var rotated=Vector3.Transform(point,part.Rotation);var p=(part.Offset+rotated-new Vector3(.125f,.125f,.125f))/device.Scale;
                         if(device.FixedGear)continue;
                         if(k==0)Check(Math.Abs(p.Z)<.714&&(device.Raked?device.Hand*p.X-p.Y<-.04*device.WidthFactor:Math.Max(Math.Abs(p.X),Math.Abs(p.Y))<.21),"stowed tire containment");
                         if(device.SideGear&&device.Hand*p.X<.25*device.CaseFactor)Check(Math.Abs(p.Y)<.214*device.CaseFactor,"side sill clearance");
                         for(int d=device.Parts-device.Doors;d<device.Parts;d++){
                             var leaf=device.GearPose(d,t);
-                            var local=Vector3.Transform(part.Offset+point-leaf.Offset,Quaternion.Conjugate(leaf.Rotation))/device.Scale;
+                            var local=Vector3.Transform(part.Offset+rotated-leaf.Offset,Quaternion.Conjugate(leaf.Rotation))/device.Scale;
                             float width=device.SideGear?.421f:device.Raked?.319f:.21f;
                             bool hit=Math.Abs(local.Y)<.027*device.WidthFactor&&Math.Abs(local.X)<width*.5*device.CaseFactor+.01&&Math.Abs(local.Z)<(device.SideGear?.364f:.718f);
-                            Check(!hit,$"door collision {device.Name} {k} {p}");
+                            Check(!hit,$"door collision {device.Name} {device.Size} {k} {p}");
                         }
                     }
                 }

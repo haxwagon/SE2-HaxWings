@@ -175,6 +175,7 @@ internal static class Hooks
             initial.AngularVelocity=(Vector3)motion.Spin;
             wings.Begin(pose,center,motion.Velocity,motion.Spin,motion.Wind,air.Density,combined?motion:null);
             var step=default(AirStep);
+            var tow=default(AirStep);
             for(int i=0;i<aircraft.Count;i++){
                 var member=aircraft[i];
                 if(!installed.TryGetValue(member,out var panels))continue;
@@ -204,14 +205,11 @@ internal static class Hooks
                         if(fraction<=0)continue;
                         var at=WorldTransform.Transform(new Vector3D(.125,.125,.125),transform);
                         var velocity=wings.Speed(at,i);
-                        double speed=velocity.Length();
-                        if(speed>.01){
-                            double canopyDrag=FlightMath.Drag(air.Density,speed,spec.Large,fraction);
-                            step.Push(mass,pose,center,at,velocity*(-Math.Min(canopyDrag*dt/speed,.25*motion.Kg)));
-                        }
+                        tow.Tow(mass,pose,center,at,velocity,spec.CanopySpec,air.Density,fraction,dt);
                     }
                 }
             }
+            step.AddCanopies(tow,motion.Kg);
             var airspeed=motion.Velocity-motion.Wind;
             var body=initial;
             var applied=Vector3D.Zero;

@@ -71,6 +71,27 @@
       {
         "AssetReference": "{G}12a9e9f3-0944-5f4d-8388-00127a885339",
         "UsedMaterials": [
+          "PaintedMetalColorable",
+          "PaintedMetalDarker",
+          "Rubber"
+        ],
+        "Transformations": {
+          "Translation": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "Rotation": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "Scale": 1
+        }
+      },
+      {
+        "AssetReference": "{G}8807a6f3-9605-53cf-b067-86d0f4e85413",
+        "UsedMaterials": [
           "PaintedMetalColorable"
         ],
         "Transformations": {

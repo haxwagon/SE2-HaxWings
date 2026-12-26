@@ -53,13 +53,45 @@ internal static class FlightMath
     public static bool Deploy(int altitude,double height,double descent,double speed,double density)=>
         altitude>0 && height>=0 && height<=altitude && descent>1 && speed>2 && density>.001;
     public static int Stage(float t)=>t<.4f?0:t<.8f?1:2;
-    public static float Radius(bool large,int stage)=>(large?7:4)*(stage==0?.24f:stage==1?.6f:1);
-    public static double Drag(double density,double speed,bool large,double inflation){
-        double radius=(large?7:4)*Math.Clamp(inflation,0,1);
-        return .5*Math.Max(0,density)*speed*speed*1.42*Math.PI*radius*radius;
-    }
     public static float Advance(float value,float target,float dt,float duration)=>
         value+Math.Clamp(target-value,-dt/duration,dt/duration);
+}
+
+// Equal drag per square metre at every size.
+internal readonly record struct Canopy(float Radius,float Seconds,int Cost)
+{
+    public static readonly Canopy Small=new(4,1.3f,4);
+    public static readonly Canopy Medium=new(5.5f,1.65f,8);
+    public static readonly Canopy Large=new(7,2,12);
+    const double DragScale=640;
+    public double Drag(double density,double speed,double inflation){
+        double r=Radius*Math.Clamp(inflation,0,1);
+        return .5*Math.Max(0,density)*speed*speed*1.42*Math.PI*r*r*DragScale;
+    }
+}
+
+// The current pack is in use while open, even with unlimited replacement packs.
+internal readonly record struct ChuteStatus(bool Packed,bool Armed,bool Open,bool Blocked)
+{
+    internal bool PackAvailable=>Packed && !Open;
+    internal bool ManualReady=>PackAvailable && !Blocked;
+    internal bool AutoReady=>ManualReady && Armed;
+}
+
+// Value 3 was unused by the retired manual brake presets (0,1,2,4,5,6).
+internal readonly record struct AutoChute(int Height,bool Armed)
+{
+    public const int ArmedCode=3;
+    public AutoChute Command(int order)=>order switch {
+        10=>default,
+        >=10050 and <=15000=>new(order-10000,false),
+        3=>new(Height,false),
+        _=>this
+    };
+    public AutoChute Sample(double clearance)=>Height>0 && double.IsFinite(clearance) && clearance>Height
+        ? new(Height,true) : this;
+    public bool Deploy(double clearance,double descent,double speed,double density)=>
+        Armed && FlightMath.Deploy(Height,clearance,descent,speed,density);
 }
 
 internal readonly record struct WingLimits(int MinMm,int MaxMm)
@@ -75,11 +107,12 @@ internal readonly record struct WingLimits(int MinMm,int MaxMm)
     }
 }
 
-internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100,WingLimits? Limits=null)
+internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode,bool Legacy=false,int LengthPercent=100,WingLimits? Limits=null,bool ExtendedGear=false)
 {
-    const string Marker="|HaxWings2=",Old="|HaxWings1=";
-    static int Find(string name)=>Math.Max(name.LastIndexOf(Marker,StringComparison.Ordinal),name.LastIndexOf(Old,StringComparison.Ordinal));
-    internal string Encode()=>(Legacy?Old:Marker)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+
+    const string Marker="|HaxWings3=",Previous="|HaxWings2=",Old="|HaxWings1=";
+    static int Find(string name)=>Math.Max(name.LastIndexOf(Marker,StringComparison.Ordinal),
+        Math.Max(name.LastIndexOf(Previous,StringComparison.Ordinal),name.LastIndexOf(Old,StringComparison.Ordinal)));
+    internal string Encode()=>(Legacy?Old:ExtendedGear?Marker:Previous)+FormattableString.Invariant($"{Stroke:R},{Action},{Altitude},{Mode}")+
         (Limits is {} range?FormattableString.Invariant($",{LengthPercent},{range.MinMm},{range.MaxMm}"):
         LengthPercent==100?"":","+LengthPercent.ToString(CultureInfo.InvariantCulture));
     internal static string Strip(string name){
@@ -100,6 +133,7 @@ internal sealed record DeviceState(float Stroke,int Action,int Altitude,int Mode
         if(p.Length is not (4 or 5 or 7) || (p.Length>=5 && (!int.TryParse(p[4],out length)||length is <0 or >100)) || !float.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out float f)||
             !float.IsFinite(f)||Math.Abs(f)>1||!int.TryParse(p[1],out int a)||a is <-1 or >1||
             !int.TryParse(p[2],out int h)||h is <0 or >5000||!int.TryParse(p[3],out int m)||m is <0 or >6)return null;
-        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length,limits);
+        return new(f,a,h,m,name.AsSpan(i).StartsWith(Old,StringComparison.Ordinal),length,limits,
+            name.AsSpan(i).StartsWith(Marker,StringComparison.Ordinal));
     }
 }

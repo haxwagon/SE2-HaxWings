@@ -77,9 +77,22 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
         else:assert b['Guid'] in profiles
     if key.startswith('Chute'):
         assert get('Inventory')['Guid'] in str(server)
-        ports=[d['Value'] for d in get('Model')['Dummies']['Changed'] if d['Value']['Name']=='Conveyor']
-        assert len(ports)==1 and ports[0]['Scale']['X']==.5
-        assert ports[0]['Transform']['Transform']['Position']==dict(X=.125,Y=-.125,Z=.125)
+        w,h,d={'ChuteSmall':(.5,.5,.5),'ChuteMedium':(.5,.5,1.5),'ChuteLarge':(1.5,.5,1.5)}[key]
+        shell=folder/'Geometry'/(key+'.model')
+        assert read(shell.with_name(key+'_collision.gltf'))['nodes'][0]['translation']==[.125]*3
+        assert set(hull(shell))=={(x*w,y*h,z*d) for x in (-.5,.5) for y in (-.5,.5) for z in (-.5,.5)}
+        expected={'Conveyor':(0,-1,0),'ConveyorLeft':(-1,0,0),'ConveyorRight':(1,0,0),
+                  'ConveyorFront':(0,0,-1),'ConveyorBack':(0,0,1)}
+        ports=[e['Value'] for e in get('Model')['Dummies']['Changed'] if e['Value']['Name'].startswith('Conveyor')]
+        assert len(ports)==5 and {p['Name'] for p in ports}==set(expected),key
+        for p in ports:
+            assert p['Type']=='29d45e5b-2ddf-4ba5-9031-885260550947' and p['Scale']==dict(X=.5,Y=.5,Z=.05)
+            transform=p['Transform']['Transform']
+            normal=expected[p['Name']]
+            assert transform['Position']=={k:.125+a*s/2 for k,a,s in zip('XYZ',normal,(w,h,d))}
+            x,y,z,q=(transform['Orientation'][k] for k in 'XYZW')
+            facing=(-2*(x*z+q*y),2*(q*x-y*z),2*(x*x+y*y)-1)
+            assert math.dist(facing,normal)<1e-6,(key,p['Name'],facing)
     for model in (folder/'Geometry').glob('*.model'):
         models+=1
         spec=value(model)
@@ -99,7 +112,13 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
             for axis,half in enumerate((.005,.1045,{'Large':2,'Medium':1.25,'Small':.75}[tier]-.04)):
                 assert all(abs(abs(p[axis])-half)<.00001 for p in v)
         if model.stem=='Tire':
-            assert len(v)==40 and all(abs(math.hypot(y,z)-(.292 if 'Large' in key else .163*2/3 if mini else .163)*((.75 if mini else .5) if key.startswith('Rake') else 1))<1e-5 for _,y,z in v)
+            scale=2 if 'Large' in key else 2/3 if mini else 1
+            assert len(v)==40 and all(abs(math.hypot(y,z)-(.146 if 'Large' in key else .163)*scale)<1e-5 and abs(abs(x)-.042*scale)<1e-5 for x,y,z in v)
+            if key.startswith('Rake'):
+                assert v==hull(mod/key.replace('Rake','Down')/'Geometry/Tire.model'),key
+        if model.stem=='Sleeve':
+            scale=2 if 'Large' in key else 2/3 if mini else 1
+            assert len(v)==40 and all(abs(abs(y)-.32*scale)<1e-5 for _,y,_ in v)
         assert all(math.isfinite(x) for p in v for x in p)
         if model.stem=='Blade' or model.stem.startswith('Section'):
             glide=key.startswith(('Delta','Glide'))
@@ -126,5 +145,5 @@ for folder in sorted(x for x in mod.iterdir() if x.is_dir()):
                 assert abs(abs(x)-span*.5)<1e-5
                 assert any(abs(abs(y)-h*height)<1e-5 and abs(z-length*(.5-taper*(1-u)))<1e-5 for u,h in
                            [(0,.038),(.035,.136),(.13,.202),(.24,.239),(.53,.239),(1,.039/height)]),model
-assert len(ids)==58 and len(groups)==21 and sorted(map(len,groups.values()))==[2]*5+[3]*16
-print(f'PASS {len(ids)} blocks, 16 three-size designs, one parachute pair and 8 legacy IDs, {models} models and matching moving hulls')
+assert len(ids)==59 and len(groups)==21 and sorted(map(len,groups.values()))==[2]*4+[3]*17
+print(f'PASS {len(ids)} blocks, 17 three-size designs including parachutes and 8 legacy IDs, {models} models and matching moving hulls')

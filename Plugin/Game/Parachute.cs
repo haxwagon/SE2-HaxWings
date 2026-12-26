@@ -1,10 +1,13 @@
 using Keen.Game2.Simulation;
 using Keen.Game2.Simulation.GameSystems.Player;
+using Keen.Game2.Simulation.GameSystems.Identities;
+using Keen.VRage.Voxels.Components;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Atmosphere;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Gravity;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Wind;
 using Keen.Game2.Simulation.Utils;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids.ResourceDistribution.Conveyors;
 using Keen.Game2.Simulation.WorldObjects.Items;
 using Keen.VRage.Core;
@@ -23,63 +26,71 @@ using Keen.VRage.Physics;
 using Keen.VRage.Physics.Components;
 using Keen.VRage.Physics.Data;
 using Keen.VRage.Physics.Queries;
+using SE2Core;
 
 namespace HaxWings.Game;
 internal sealed partial class Actuator
 {
     static readonly Guid Cloth=new("824e331b-a798-479e-9276-5d35dc02df35");
-    long refill,radar,fabricCheck;
-    int checkedStage=-1;
+    long refill,radar,doorCheck;
+    bool covered;
     double height=double.PositiveInfinity;
     float slow;
     sealed record Aim(Quaternion Rotation);
     volatile Aim aim=new(Quaternion.Identity);
     static (Vector3 Offset,Quaternion Rotation) CanopyPose(Actuator server)=>
         (new(.125f,.125f,.125f),server.aim.Rotation);
-    static Quaternion Toward(Vector3 n){
-        // The lines must leave the hatch on its exposed side. Keep the near
-        // edge of a trailing brake chute above the surface of a level fuselage.
-        if(n.Y<.52f){
-            float horizontal=MathF.Sqrt(n.X*n.X+n.Z*n.Z);
-            if(horizontal<.001f)return Quaternion.Identity;
-            float radial=MathF.Sqrt(1-.52f*.52f)/horizontal;
-            n=new(n.X*radial,.52f,n.Z*radial);
+    bool DoorCovered(){
+        var up=Base6Directions.GetIntVector(block.BlockOrientation.TransformDirection(Base6Directions.Direction.Up));
+        var (lo,hi)=Device.HatchLayer(block.AABB.Min,block.AABB.Max,up);
+        for(int z=lo.Z;z<=hi.Z;z++)
+        for(int y=lo.Y;y<=hi.Y;y++)
+        for(int x=lo.X;x<=hi.X;x++){
+            var cell=new Vector3I(x,y,z);
+            if(Grid.GetBlock(cell) is not {} other || other==block.Entity)continue;
+            if(!covered)Log.Write($"Chute {block.Entity.DEntity} door covered at {cell} by {other.DEntity}");
+            return true;
         }
-        float scale=MathF.Sqrt(2*(1+Math.Clamp(n.Y,-1,1)));
-        return new(n.Z/scale,0,-n.X/scale,scale*.5f);
+        return false;
     }
-    double Clearance(IPhysics physics,Vector3D p,Vector3D direction,double limit,bool terrainOnly){
+    double Clearance(IPhysics physics,Vector3D p,Vector3D direction,double limit){
         using var hits=Keen.VRage.Library.Memory.Buffer.Inline4<SweepQueryHit>("HaxWings clearance");
-        using var ray=RayCastArgs.CreateFromTo(p,p+direction*limit);
-        physics.CastRay(hits,in ray,CollisionPreset.Default);
+        var ray=RayCastArgs.CreateFromTo(p,p+direction*limit);
+        try{
+            ray.IgnoredEntities.Add(Grid.Entity.DEntity);
+            foreach(var member in Grid.GetAllGridsInShip())
+                if(member!=Grid.Entity)ray.IgnoredEntities.Add(member.DEntity);
+            physics.CastRay(hits,in ray,CollisionPreset.Default);
+        }finally{ray.Dispose();}
         double nearest=double.PositiveInfinity;
         foreach(var hit in hits){
             if(hit.Body==block.Entity.DEntity)continue;
-            if(terrainOnly && hit.Body==Grid.Entity.DEntity)continue;
+            if(hit.Body==Grid.Entity.DEntity)continue;
             nearest=Math.Min(nearest,(hit.Position-p).Length());
         }
         return nearest;
     }
-    bool ClearFabric(IPhysics physics,WorldTransform pose,Vector3D origin,Quaternion rotation,int stage){
-        var exit=origin+WorldTransform.TransformDirection(new Vector3D(0,.29,0),pose);
-        double radius=FlightMath.Radius(spec.Large,stage);
-        Vector3D Point(double x,double y,double z)=>origin+WorldTransform.TransformDirection(
-            (Vector3D)Vector3.Transform(new Vector3((float)x,(float)y,(float)z),rotation),pose);
-        bool Clear(Vector3D a,Vector3D b){
-            var delta=b-a;
-            return Clearance(physics,a,delta/delta.Length(),delta.Length(),false)>delta.Length();
+    double GroundHeight(Session s,IPhysics physics,Vector3D point,ref Vector3D down){
+        // Terrain far below the ship may not have streamed into physics yet.
+        // Sample the planet shape as well as nearby external landing decks.
+        double terrain=double.PositiveInfinity;
+        var tracker=s.SessionComponents.Components.OfType<PlanetTrackerSessionComponent>().FirstOrDefault();
+        if(tracker?.TryGetClosestPlanet(point) is {} hit && !hit.Item1.Lifetime.IsInvalidOrExpired){
+            var planet=hit.Item1;
+            var local=(Vector3)WorldTransform.TransformInv(point,planet.Transform);
+            var inward=planet.Transform.Position-point;
+            if(inward.LengthSquared()>1){
+                down=inward/inward.Length();
+                if(planet.Component.QuerySurfacePosition(local,out Vector3 surface,0,true))
+                    terrain=Math.Max(0,local.Length()-surface.Length());
+            }
         }
-        var crown=Point(0,2.67*radius,0);
-        if(!Clear(exit,crown))return false;
-        var last=Point(radius,1.95*radius,0);
-        for(int i=1;i<=12;i++){
-            double a=i*Math.Tau/12;
-            var rim=Point(radius*Math.Cos(a),1.95*radius,radius*Math.Sin(a));
-            if(!Clear(exit,rim)||!Clear(last,rim)||!Clear(rim,crown))return false;
-            last=rim;
-        }
-        return true;
+        if(!(down.LengthSquared()>.5))return double.PositiveInfinity;
+        // Leave room for more than two 100 ms samples at 300 m/s.
+        double deck=Clearance(physics,point,down,altitude+100);
+        return Math.Min(terrain,deck);
     }
+
     void Reload(Session session,InventoryComponent bag,ItemDefinition item,int count){
         if(bag.CountItem(item)>=count)return;
         // Use the same filtered, incoming route as a conveyor pull. Limit the
@@ -96,73 +107,99 @@ internal sealed partial class Actuator
             }
         }
     }
+    internal ChuteStatus ChuteState { get; private set; }
+    string lastReason="";
+    bool? lastCreative;
+    int lastAltitude=-1;
     void Parachute(Session s,long time,float dt,int op,BlockSection.Ticket? ticket){
-        if(op==10)altitude=0;
-        if(op>=10050 && op<=15000){altitude=op-10000;radar=0;}
-        if(op==3){altitude=0;action=0;Fraction=0;slow=0;refill=time+TimeSpan.TicksPerSecond*2;}
-        bool creative=s.TryGet<IGameMode>()?.IsCreative(s.SessionComponents)==true;
-        int count=spec.Large?12:4;
-        var bag=block.Entity.Components.OfType<InventoryComponent>().FirstOrDefault();
-        if(!Singleton<DefinitionManager>.Instance.TryGetDefinition<ItemDefinition>(Cloth,out var item))return;
-        if(!creative && block.Functional && action==0 && bag!=null && time>=refill){
-            refill=time+TimeSpan.TicksPerSecond;
-            Reload(s,bag,item,count);
+        var trigger=new AutoChute(altitude,mode==AutoChute.ArmedCode).Command(op);
+        if(op==10||op==3||op is >=10050 and <=15000){
+            radar=0;
+            height=double.PositiveInfinity;
         }
-        bool packed=creative || bag!=null && bag.CountItem(item)>=count;
-        if(packed && message=="Supply construction components")message="";
-        if(s.SessionComponents.Components.OfType<IPhysics>().FirstOrDefault() is not {} physics)return;
-        var pose=block.Data.GetWorldTransform();
-        var point=WorldTransform.Transform(new Vector3D(.125,.125,.125),pose);
+        altitude=trigger.Height;
+        if(op==3){action=0;Fraction=0;slow=0;refill=time+TimeSpan.TicksPerSecond*2;}
+        var game=s.TryGet<IGameMode>();
+        var identity=s.SessionComponents.Components.OfType<IdentitiesSessionComponent>().FirstOrDefault();
+        bool creative=game!=null && (game.IsCreative(Grid.Entity) ||
+            identity!=null && identity.LocalIdentity.IsValid() && game.IsCreative(identity.LocalIdentity));
+        int count=spec.CanopySpec.Cost;
+        ItemDefinition? item=null;
+        InventoryComponent? bag=null;
+        bool packed=creative;
+        if(!creative && Singleton<DefinitionManager>.Instance.TryGetDefinition<ItemDefinition>(Cloth,out item)){
+            bag=block.Entity.Components.OfType<InventoryComponent>().FirstOrDefault();
+            if(block.Functional && action==0 && bag!=null && time>=refill){
+                refill=time+TimeSpan.TicksPerSecond;
+                Reload(s,bag,item,count);
+            }
+            packed=bag!=null && bag.CountItem(item)>=count;
+        }
+        if(packed && message=="Supply construction components" || block.Functional && message=="Check power")message="";
         var grid=Grid.Data;
+        var pose=block.Data.Get<RelativeTransform>()*grid.GetWorldTransform();
+        var point=WorldTransform.Transform(new Vector3D(.125,.125,.125),pose);
         var speed=grid.TryGet<RigidBodyData>(out var body)?(Vector3D)body.LinearVelocity:Vector3D.Zero;
         var wind=grid.TryGet<WindData>(out var flow)?(Vector3D)flow.Direction*flow.Speed:Vector3D.Zero;
         var relative=speed-wind;
         double v=relative.Length();
         var density=grid.TryGet<AirData>(out var air)?air.Density:0;
+        // Terminal and toolbar Deploy go straight to the hatch, even with
+        // auto off, after a cut, or when the ground probe is unavailable.
+        bool manual=op==1;
         bool automatic=false;
-        if(action==0 && altitude>0 && grid.TryGet<GravityEffectData>(out var g) && g.GravitySum.Length()>.001){
-            var down=(Vector3D)g.GravitySum/g.GravitySum.Length();
-            double descent=Vector3D.Dot(speed,down);
-            if(descent>1 && time>=radar){
-                radar=time+TimeSpan.TicksPerMillisecond*100;
-                height=Clearance(physics,point,down,altitude+25,true);
-                automatic=FlightMath.Deploy(altitude,height,descent,v,density);
-            }
+        if(action==0 && !manual && op!=3 && altitude>0 && time>=radar &&
+           s.SessionComponents.Components.OfType<IPhysics>().FirstOrDefault() is {} physics){
+            radar=time+TimeSpan.TicksPerMillisecond*100;
+            var down=grid.TryGet<GravityEffectData>(out var g)?(Vector3D)g.GravitySum:Vector3D.Zero;
+            if(down.LengthSquared()>1e-8)down/=down.Length();
+            height=GroundHeight(s,physics,point,ref down);
+            trigger=trigger.Sample(height);
+            automatic=trigger.Deploy(height,Vector3D.Dot(speed,down),v,density);
         }
-        if((action==1||op==1||automatic)&&v>.5)
-            aim=new(Toward((Vector3)WorldTransform.TransformDirectionInv(relative*(-1/v),pose)));
-        if(action==0 && (op==1||automatic)){
-            if(!block.Functional)message="Check power";
-            else if(!packed)message="Supply construction components";
-            else if(density<=.001 || v<=2)message="Need air and motion";
-            else if(!ClearFabric(physics,pose,point,aim.Rotation,0)||
-                    !ClearFabric(physics,pose,point,aim.Rotation,1)||
-                    !ClearFabric(physics,pose,point,aim.Rotation,2))message="Hatch or canopy blocked";
-            else{
-                if(!creative)bag!.RemoveItemByDef(item,count);
-                action=1;message="";slow=0;checkedStage=0;fabricCheck=time+TimeSpan.TicksPerMillisecond*100;
-            }
+        // Check the closed door for the terminal and status lights, and always
+        // take a fresh reading at launch before spending any components.
+        if(action==0 && (time>=doorCheck || manual || automatic || op==3)){
+            covered=DoorCovered();
+            doorCheck=time+TimeSpan.TicksPerMillisecond*250;
+        }
+        const string obstruction="Block directly above hatch";
+        if(action==0 && covered)message=obstruction;
+        else if(message==obstruction)message="";
+        if(action==0 && (manual||automatic)){
+            var hatch=new ChuteStatus(packed,trigger.Armed,false,covered||!block.Functional);
+            if(manual?hatch.ManualReady:hatch.AutoReady){
+                if(!creative){bag!.RemoveItemByDef(item!,count);packed=bag.CountItem(item!)>=count;}
+                aim=new(Quaternion.Identity);action=1;message="";slow=0;
+            }else if(!covered)message=!block.Functional?"Check power":"Supply construction components";
         }
         if(action==1){
-            Fraction=FlightMath.Advance(Fraction,1,dt,spec.Large?2f:1.3f);
-            int stage=FlightMath.Stage(Fraction);
-            if(time>=fabricCheck||stage!=checkedStage){
-                checkedStage=stage;
-                fabricCheck=time+TimeSpan.TicksPerMillisecond*100;
-                if(!ClearFabric(physics,pose,point,aim.Rotation,stage)){
-                    altitude=0;action=0;Fraction=0;slow=0;message="Canopy snagged · cut away";
-                    refill=time+TimeSpan.TicksPerSecond*2;
-                }
+            trigger=new(altitude,false);
+            Fraction=FlightMath.Advance(Fraction,1,dt,spec.CanopySpec.Seconds);
+            if(v>.5){
+                var trail=(Vector3)WorldTransform.TransformDirectionInv(relative*(-1/v),pose);
+                aim=new(Device.CanopyRotation(trail,Fraction));
             }
-            slow=speed.Length()<1.5?slow+dt:0;
+            slow=speed.Length()<.1?slow+dt:0;
             if(slow>2){Fraction=0;action=0;slow=0;refill=time+TimeSpan.TicksPerSecond*2;}
         }
+        mode=trigger.Armed?AutoChute.ArmedCode:0;
+        var state=new ChuteStatus(packed,trigger.Armed,action==1,!block.Functional||message.Length>0);
+        if(lastAltitude!=altitude||lastCreative!=creative||ChuteState!=state||lastReason!=message||op!=0){
+            Log.Write($"Chute {spec.Size} {block.Entity.DEntity}: {state}, creative {creative}, setting {altitude} m, ground {height:F1} m, air {density:F3}, speed {v:F1}, op {op}, automatic {automatic}, {message}");
+            lastCreative=creative;lastAltitude=altitude;lastReason=message;
+        }
+        ChuteState=state;
         if(ticket!=null){
             ticket.Primary=altitude;
-            string trigger=altitude==0?"Auto off":$"Auto below {altitude} m on descent";
-            string state=action==1?$"Open · {Fraction:P0}":creative?"Ready · Creative":
-                $"{(packed?"Ready":"Repacking")} · {bag?.CountItem(item)??0}/{count} construction components";
-            ticket.State=state+"   •   "+trigger+"   "+message;
+            string gate=altitude==0?"Auto off":action==1?$"Auto {altitude} m":
+                trigger.Armed?$"Auto armed at {altitude} m":$"Auto · climb above {altitude} m to arm";
+            string supply=creative?"Creative ∞":packed?"Packed":item==null?"Supply unavailable":
+                $"Repacking · {bag?.CountItem(item)??0}/{count} components";
+            if(creative && action==0)supply="Packed · "+supply;
+            string status=action==1?$"Open · {Fraction:P0}":!block.Functional?"Check power":message;
+            string agl=altitude==0||action==1?"":double.IsFinite(height)?$" · {height:F0} m AGL":" · No ground reading";
+            ticket.State=action==1?$"{status} · {gate}":$"{supply} · {gate}{agl}"+(status.Length>0?"\n"+status:"");
         }
     }
 }

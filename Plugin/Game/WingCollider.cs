@@ -194,7 +194,7 @@ internal sealed class WingCollider
                     float turn=yaw+(steering-yaw)*k/steps;
                     stop=spec.Obstruction(Fraction+(next-Fraction)*(k-1)/steps,Fraction+(next-Fraction)*k/steps,(i,f)=>{
                         if(!spec.Gear&&next==Fraction&&(i<spec.Sections||spec.Shutter(i)))return true;
-                        if(spec.Gear&&next==Fraction&&i>=spec.Wheels&&i!=spec.Wheels+2&&i!=spec.Wheels+8&&i!=spec.Wheels+9)return true;
+                        if(spec.Gear&&next==Fraction&&i>=spec.Wheels&&!spec.WheelLink(i)&&i!=spec.Wheels+2&&i!=spec.Wheels+8&&i!=spec.Wheels+9)return true;
                         return Clear(i,At(i,f,turn,compression),parent,next!=Fraction);
                     });
                 }

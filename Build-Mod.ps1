@@ -94,7 +94,7 @@ function Assert-Output([string]$File) {
 }
 
 $keys=Get-ChildItem "$package/Assets" -Directory
-if($keys.Count -ne 58){throw "Expected 58 flight blocks"}
+if($keys.Count -ne 59){throw "Expected 59 flight blocks"}
 foreach($dir in $keys){
     $key=$dir.Name
     foreach($part in 'Server','Client','ServerComposition','ClientComposition','Binding','Model','Block'){

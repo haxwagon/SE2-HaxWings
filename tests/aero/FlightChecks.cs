@@ -345,6 +345,55 @@ static class FlightChecks
             var approach=Solve(Pitch(8),new(0,0,-approachKmh/3.6),"Glide","large");
             check(approach.Lift.Y>kg*g,"armored pair approach support at 8 degrees");
         }
+        // Run the canopy through the same combined impulse and rate limits
+        // as the flight tick. No wings, engines, dampeners or stock drag.
+        (double Speed,double Distance) Recovery(double kg,int count,Canopy canopy,double gravity,double density){
+            var inertia=new RigidBodyMassProperties{InvMass=(float)(1/kg),
+                InvInertiaTensor=new Vector3((float)(1/(kg*16))),InertiaMajorAxisRotation=Quaternion.Identity};
+            var pose=GridPose(Quaternion.Identity,default);
+            float fraction=0;
+            bool dropping=gravity>0;
+            double v=dropping?300:300/3.6,distance=0;
+            for(int tick=0;tick<(dropping?900:3600);tick++){
+                var speed=new Vector3D(0,-v,0);
+                var body=new RigidBodyData{LinearVelocity=(Vector3)speed};
+                flow.Begin(pose,Center,speed,default,default,density);
+                fraction=FlightMath.Advance(fraction,1,(float)dt,canopy.Seconds);
+                AirStep tow=default,total=default;
+                for(int j=0;j<count;j++)
+                    tow.Tow(inertia,pose,Center,Center+Vector3D.UnitX*(j-(count-1)*.5),speed,canopy,density,fraction,dt);
+                total.AddCanopies(tow,kg);
+                total.Apply(flow,inertia,pose,Center,speed,dt,ref body,out _);
+                check(body.AngularVelocity.Length()<.0001,"balanced parachute pair");
+                if(v>=20)distance+=v*dt;
+                v=-body.LinearVelocity.Y+gravity*dt;
+                check(v>=0&&double.IsFinite(v),"no canopy reversal");
+                if(!dropping && v<20)break;
+            }
+            Console.WriteLine($"Chutes {count} x {canopy.Radius*2} m, {kg/1000:F1} t, g {gravity}, rho {density}: {v:F2} m/s, {distance:F0} m to below 20 m/s");
+            return (v,distance);
+        }
+        foreach(double dropGravity in new[]{9.81,19.62}){
+            foreach(var (kg,count) in new[]{(146459,1),(292918,1),(292918,2),(500000,1),(2000000,4),(10000000,20)}){
+                var drop=Recovery(kg,count,Canopy.Large,dropGravity,.83);
+                check(drop.Speed<15 && drop.Distance<900,"one large per 500 tonnes");
+                double terminal=Math.Sqrt(kg*dropGravity/(count*Canopy.Large.Drag(.83,1,1)));
+                check(Math.Abs(drop.Speed-terminal)<.1,"canopy terminal velocity");
+            }
+        }
+        foreach(var chute in new[]{Canopy.Small,Canopy.Medium,Canopy.Large}){
+            var empty=Recovery(146459,1,chute,9.81,.83);
+            var loaded=Recovery(292918,2,chute,19.62,.83);
+            check(empty.Speed<10 && loaded.Speed<15,"full chute on unloaded and paired on loaded Overmodium");
+            check(Near(chute.Drag(.83,30,1)/Math.Pow(chute.Radius,2),Canopy.Large.Drag(.83,30,1)/49),
+                "consistent full drag per square metre");
+            double rating=Math.Floor(500*Math.Pow(chute.Radius/7d,2)/10)*10000;
+            var rated=Recovery(rating,1,chute,19.62,.83);
+            check(rated.Speed<14 && rated.Distance<900,"area-based emergency load");
+        }
+        var smallStop=Recovery(146459,2,Canopy.Small,0,.83);
+        var mediumStop=Recovery(146459,2,Canopy.Medium,0,.83);
+        check(mediumStop.Distance<smallStop.Distance && smallStop.Speed<20 && mediumStop.Speed<20,"runway braking");
         var props=new RigidBodyMassProperties{
             InvMass=1f/(float)mass,InvInertiaTensor=new Vector3(1f/3000,1f/18000,1f/15000),
             InertiaMajorAxisRotation=Quaternion.Identity

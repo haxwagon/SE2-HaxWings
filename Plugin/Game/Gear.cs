@@ -62,7 +62,7 @@ internal sealed partial class Actuator
             ticket.Primary=(mode&1)!=0?0:1;
             ticket.Secondary=spec.Steers(mode)?0:1;
             ticket.Length=lengthPercent;
-            ticket.Motion=action>0?0:action<0?2:Fraction==0?2:Math.Abs(Fraction-spec.LowerLimit(lengthPercent))<.00001f?0:1;
+            ticket.Motion=action>0?0:action<0?2:Fraction==0?2:spec.AtLength(Fraction,lengthPercent)?0:1;
             var position=spec.FixedGear||Fraction>=Device.Deployed?
                 $"{(spec.FixedGear?"Fixed":"Down")} · reach +{spec.Reach(Fraction)*spec.Scale:0.###} / {Device.Travel*spec.Scale:0.###} m":
                 Fraction==0?"Stowed":Fraction<=.25f?$"Doors {spec.Opening(Fraction):P0}":spec.Fold(Fraction)==0?"Swinging carrier":$"Leg {spec.Fold(Fraction)*90:F0}°";

@@ -1,5 +1,5 @@
 """Local part meshes use the same origins as the moving collision hulls."""
-from equipment import hardware
+from equipment import hardware,chute_sizes
 from definitions import glider_sizes
 from math import pi,sin,cos
 import sdk
@@ -25,38 +25,60 @@ def case_builder(lod,origin=.125):
             tri(i,n+i,n+j);tri(i,n+j,j)
     return (v,t,m),box
 
-def hatch(width,lod):
+def hatch(width,depth,lod):
     (v,t,m),box=case_builder(lod)
-    skin=width-.008 if not lod else width
-    box(G,0,-.021,0,skin,.408,skin,.065)
+    inset=0 if lod==2 else .046
+    box(G,0,-.021,0,width-inset,.408,depth-inset,.034)
     if lod==2:
-        box(W,0,.215,0,width*.96,.066,width*.96)
+        box(W,0,.215,0,width*.96,.066,depth*.96)
         return (v,t,[W]*len(m))
     for s in (-1,1):
-        box(W,s*width*.245,.204,0,width*.477,.06,width*.96,.046)
-        box(C,s*width*.434,.238,0,.063,.012,width*.63)
+        box(W,s*width*.245,.204,0,width*.477,.06,depth*.96,.046)
+        box(C,s*width*.434,.238,0,.06,.012,depth*.63)
         for k in (-1,1):
-            box(D,s*width*.434,.239,k*width*.246,.078,.018,width*.099)
-            box(Y,s*width*.34,.237,k*width*.36,.08,.006,width*.13)
+            box(D,s*width*.434,.239,k*depth*.246,.06,.018,depth*.099)
+            box(Y,s*width*.34,.237,k*depth*.36,.08,.006,depth*.13)
             if not lod:
-                for j in range(4):box(D,s*width*.235,.237,k*width*(.31+j*.032),.102,.006,.011)
-        box(D,s*.028,.237,0,.042,.007,.296)
+                for j in range(4):box(D,s*width*.235,.237,k*depth*(.31+j*.032),.102,.006,.011)
+        if not lod or depth>.5:box(D,s*.028,.237,0,.042,.007,.296)
         box(Y,s*.032,.243,0,.024,.005,.24)
         box(L,s*width*.14,.237,0,.034,.006,.073)
         if not lod:
             # Recessed handle, retaining screws and paired latches on each lid.
             for k in (-1,1):
-                box(G,s*width*.26,.236,k*width*.168,width*.248,.004,width*.125,.016)
-                box(D,s*width*.26,.239,k*width*.168,width*.203,.003,width*.078,.009)
-                box(C,s*width*.26,.243,k*width*.168,width*.145,.006,width*.034)
+                box(G,s*width*.26,.236,k*depth*.168,width*.248,.004,width*.125,.016)
+                box(D,s*width*.26,.239,k*depth*.168,width*.203,.003,width*.078,.009)
+                box(C,s*width*.26,.243,k*depth*.168,width*.145,.006,width*.034)
                 for j in (-1,1):
-                    box(C,s*width*.36,.242,k*width*.36+j*.029,.012,.004,.012,.004)
-                box(Y,s*width*.419,.244,k*width*.153,.021,.008,.041)
+                    box(C,s*width*.36,.242,k*depth*.36+j*.029,.012,.004,.012,.004)
+                box(Y,s*width*.419,.244,k*depth*.153,.021,.008,.041)
             for j in range(5):
                 box(D,s*width*.292,.237,width*.028*(j-2),width*.112,.005,width*.013,.002)
-            # Buttress and edge trim for the side of the cassette.
-            box(W,s*(width/2-.003),-.022,0,.006,.315,width*.69,.002)
-            box(W,0,-.022,s*(width/2-.003),width*.69,.315,.006,.002)
+    # A recessed gate and chamfered rim at each side connection.
+    for nx,nz in [(-1,0),(1,0),(0,-1),(0,1)]:
+        plane=(width if nx else depth)/2
+        def point(u,y,d):
+            v.append((.125+nx*(plane+d)+nz*u,-.125-nz*(plane+d)+nx*u,.125+y))
+        def tri(i,j,k,col):
+            t.append((i,j,k));m.append(col)
+        rings=[(.199,-.024,G),(.19,0,W),(.172,0,Y),(.158,-.009,D),(.126,-.009,C),(.117,-.016,D)]
+        if lod:rings=[(.19,0,Y),(.153,0,Y)]
+        for row,(radius,d,col) in enumerate(rings):
+            n=len(v)
+            a=radius*.77
+            for u,y in [(-a,-radius),(a,-radius),(radius,-a),(radius,a),(a,radius),(-a,radius),(-radius,a),(-radius,-a)]:
+                point(u,y,d)
+            if row:
+                for i in range(8):
+                    p=n+i;q=n+(i+1)%8
+                    tri(p-8,q-8,q,col);tri(p-8,q,p,col)
+        for i in range(1,7):tri(n,n+i,n+i+1,D)
+        if not lod:
+            for side in (-1,1):
+                n=len(v)
+                for u,y in [(-.01,-.095),(.01,-.095),(.01,.095),(-.01,.095)]:
+                    point(u+side*.032,y,-.014)
+                tri(n,n+1,n+2,Y);tri(n,n+2,n+3,Y)
     for size,y,mat in ((.5,-.228,C),(.47,-.234,D),(.438,-.24,Y),(.382,-.244,G)):
         box(mat,0,y,0,size,.008,size,.055)
     for s in (-1,1):
@@ -67,7 +89,7 @@ def hatch(width,lod):
 def canopy(r,lod):
     v=[];t=[];m=[]
     n=(32 if r<1 else 64,16 if r<1 else 32,16,12,8)[lod]
-    bands=(10,2 if r<1 else 3 if r<2 else 5,4,2,1)[lod]
+    bands=(10,2 if r<1.5 else 3 if r<2 else 5,4,2,1)[lod]
     def face(a,b,c,col):
         t.append((a,b,c));m.append(col)
     # Canopy axis is local +Y. A vent at the crown stabilizes the cup.
@@ -225,13 +247,13 @@ def export(build,icon,surface):
             gear(folder,key,kind,large,icon)
             continue
         if kind=='Chute':
-            w=1.5 if large else .5
-            main=hatch(w,0)
-            sdk.build(folder,key,[main,hatch(w,1),hatch(w,2)],[([.125]*3,box_hull(w,.5,w))])
-            radius=7 if large else 4
+            w,depth=chute_sizes[size]
+            main=hatch(w,depth,0)
+            sdk.build(folder,key,[main,hatch(w,depth,1),hatch(w,depth,2)],[([.125]*3,box_hull(w,.5,depth))])
+            radius=7 if large else 5.5 if size=='Medium' else 4
             for name,factor in [('Reefed',.24),('Filling',.6),('Canopy',1.)]:
-                # Fabric is not a grid block. Its swept cords and rim are tested
-                # by the server instead of instantiating a rigid shell in Havok.
+                # Fabric is visual only. The server checks the cells touching
+                # the hatch face before launch.
                 sdk.build(folder,name,[canopy(radius*factor,i) for i in (0,1,4)],
                     [([0,1.95*radius*factor,0],box_hull(radius*factor*1.38,.02,radius*factor*1.38))])
             parts=[(main,-.125,-.125,-.125,0)]

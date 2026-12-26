@@ -243,10 +243,12 @@ internal sealed partial class BlockSection
         }
         status=Label(t.State);
         var pane=new StackPanel{Spacing=6,Children={rows,buttons,status}};
+        if(spec.Chute)
+            ToolTip.SetTip(status,"Event Controller conditions\nWeapon Ammo > 50% — packed\nSensor Active — armed and ready\nDoor Opened — deployed");
         if(spec.Gear)
             ToolTip.SetTip(rows,"Steering is limited to 55° at taxi speed. Unload wheels before changing reach or raising gear.");
         else if(tickets.Length==1)
-            pane.Children.Add(Label(spec.Chute?"Automatic deployment uses height above ground on descent. Cutting disarms automatic deployment.":
+            pane.Children.Add(Label(spec.Chute?"Climb above the selected ground clearance to arm. Cut & repack keeps the height. Manual deploy works while disarmed.":
                 spec.Glider?"Retract moves to minimum. Extend moves to maximum. Pair uses each wing’s own limits. Surfaces center during travel.":
                 "Automatic follows pilot input. Neutral holds the surface flush.",15));
         return pane;
