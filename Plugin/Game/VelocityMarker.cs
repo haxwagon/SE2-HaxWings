@@ -5,10 +5,14 @@ using Keen.Game2.Client.GameSystems.GPS;
 using Keen.Game2.Client.GameSystems.PlayerControl;
 using Keen.Game2.Simulation.GameSystems.Player;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Atmosphere;
+using Keen.VRage.Voxels.Components;
+using Keen.Game2.Client.UI.HUD.Flight;
 using Keen.Game2.Simulation.WorldObjects.Characters;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.Shared;
 using Keen.VRage.Core.Game.Components;
+using Keen.VRage.Core.Game.Data;
+using Keen.VRage.Core.Game.GameSystems.Gravity;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.Core.Render;
 using Keen.VRage.DCS.Accessors;
@@ -28,8 +32,12 @@ internal static class VelocityMarker
     static Feature display=null!;
     static FieldInfo? camera,renderer,ui,player;
     static bool logged;
-    sealed class Sample { internal long Time; }
+    sealed class Sample { internal long Time; internal Vector3D Up; }
+    static readonly ConditionalWeakTable<Entity,Sample> vertical=new();
+    static PropertyInfo? hudTarget,naturalProbe;
     static readonly ConditionalWeakTable<Entity,Sample> inAir=new();
+    static readonly FlightHud instruments=new();
+    static bool attitudeLogged;
 
     internal static void Declare(){
         display=Feature.Define("Atmospheric flight path marker",f=>{
@@ -40,9 +48,42 @@ internal static class VelocityMarker
             player=f.NeedField(t,"_playerControllerComponent");
             f.Postfix(t,"DrawHUDMarkers",typeof(VelocityMarker),nameof(Render));
         });
+        Feature.Define("Cockpit natural horizon",f=>{
+            hudTarget=f.NeedProperty(typeof(FlightHUDViewModel),"Target");
+            naturalProbe=f.NeedProperty(typeof(FlightHUDViewModel),"NaturalGravityProbe");
+            f.Postfix(typeof(FlightHUDViewModel),"Update",typeof(VelocityMarker),nameof(CaptureVertical),args:[]);
+        },display);
     }
-    // Some client grids have no atmosphere sample. Only publish presence
-    // from the authorized server scan, never a live cross-thread data accessor.
+    // Read the same natural-only probe used by SE2's own pitch and bank
+    // instruments, never the sum of planet and onboard artificial gravity.
+    static void CaptureVertical(FlightHUDViewModel __instance){
+        try{
+            if(hudTarget?.GetValue(__instance) is not Entity seat ||
+               naturalProbe?.GetValue(__instance) is not Entity probe ||
+               !probe.Scene.IsEntityAlive(probe.DEntity) ||
+               !probe.Data.TryGet<GravityEffectData>(out var g))return;
+            var gravity=(Vector3D)g.GravitySum;
+            if(!(gravity.LengthSquared()>1e-8))return;
+            var sample=vertical.GetValue(seat,static _=>new());
+            lock(sample){
+                sample.Up=-gravity/gravity.Length();
+                sample.Time=Environment.TickCount64;
+            }
+        }catch(Exception e){Feature.HookFailed(typeof(VelocityMarker),nameof(CaptureVertical),e);}
+    }
+    static Vector3D PlanetUp(Entity seat,Session client){
+        if(vertical.TryGetValue(seat,out var sample)){
+            lock(sample)if(Environment.TickCount64-sample.Time<=250)return sample.Up;
+        }
+        // While the cockpit probe binds, use the planet radial at the seat.
+        var position=seat.Data.GetWorldTransform().Position;
+        var tracker=client.SessionComponents.Components.OfType<PlanetTrackerSessionComponent>().FirstOrDefault();
+        if(tracker?.TryGetClosestPlanet(position) is {} closest){
+            var radial=position-closest.Item1.Component.Data.GetWorldTransform().Position;
+            if(radial.LengthSquared()>1)return radial/radial.Length();
+        }
+        return default;
+    }
     internal static void Observe(Entity grid){
         if(display.On)Interlocked.Exchange(ref inAir.GetValue(grid,static _=>new()).Time,Environment.TickCount64);
     }
@@ -62,22 +103,38 @@ internal static class VelocityMarker
                 !client.Scene.IsEntityAlive(seat.DEntity) ||
                 seat.TryGet<CubeBlockComponent>()?.Grid is not {} grid || grid.GridClosing ||
                 !grid.Data.TryGet<RigidBodyData>(out var body))return;
-            if(grid.Data.TryGet<AirData>(out var air)){
-                if(!(air.Density>0))return;
-            }else{
+            if(!grid.Data.TryGet<AirData>(out var air) || !(air.Density>0)){
                 var pairing=client.SessionComponents.Components.OfType<IInProcessReplicationPairingProvider>().FirstOrDefault();
                 if(pairing?.GetPairedObject(grid.Entity) is not {} source ||
-                    !inAir.TryGetValue(source,out var stamp) || Environment.TickCount64-Interlocked.Read(ref stamp.Time)>1600)return;
+                    !inAir.TryGetValue(source,out var sample) || Environment.TickCount64-Interlocked.Read(ref sample.Time)>1600)return;
             }
             // W=0 projects a direction at infinity. A chase camera's position
             // and the planet's world coordinates must not shift the symbol.
             var v=body.LinearVelocity;
             var clip=Vector4D.Transform(new Vector4D(v.X,v.Y,v.Z,0),view.ViewProjectionMatrix);
             var px=view.Resolution;
-            if(!FlightMath.Project(v.LengthSquared(),clip.X,clip.Y,clip.W,px.X,px.Y,out var p))return;
-            var center=new Vector2((float)p.X,(float)p.Y);
+            var cockpit=seat.Data.GetWorldTransform().Orientation;
+            var localUp=PlanetUp(seat,client);
+            instruments.Build(px.X,px.Y,view.ViewProjectionMatrix,localUp,(Vector3D)cockpit.GetForward(),
+                (Vector3D)cockpit.GetUp());
             float k=Math.Clamp(px.Y/1080f,.8f,2);
             using var batch=render.GetUISystem().CreateImmediateMainViewBatch(51);
+            for(int pass=0;pass<2;pass++){
+                foreach(var line in instruments.Lines){
+                    var color=pass==0?new ColorSRGB(8,21,25):line.Color switch{
+                        FlightHud.Ink.Aircraft=>new ColorSRGB(255,197,84),
+                        FlightHud.Ink.Horizon=>new ColorSRGB(173,255,231),
+                        _=>new ColorSRGB(114,220,195)
+                    };
+                    batch.DrawLine(line.A,line.B,color,k*((line.Color==FlightHud.Ink.Pitch?1.4f:2f)+(pass==0?1.8f:0)));
+                }
+            }
+            if(!attitudeLogged && instruments.HasLadder){
+                attitudeLogged=true;
+                Log.Write($"Flight HUD drawn: compact ladder at nose {instruments.Nose}, planet vertical {localUp}");
+            }
+            if(!FlightMath.Project(v.LengthSquared(),clip.X,clip.Y,clip.W,px.X,px.Y,out var p))return;
+            var center=new Vector2((float)p.X,(float)p.Y);
             for(int pass=0;pass<2;pass++){
                 var color=pass==0?new ColorSRGB(8,21,25):new ColorSRGB(96,255,199);
                 float thickness=k*(pass==0?4:2);

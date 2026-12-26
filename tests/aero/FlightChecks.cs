@@ -16,9 +16,9 @@ static class FlightChecks
     static (Vector3D Lift,Vector3D Drag,Vector3D Torque) Solve(Quaternion attitude,Vector3D airframe,
         string name="Straight",string size="medium",double spacing=2.5,double rho=.87,float stroke=1,
         Vector3D wind=default,Vector3D omega=default,float deflection=0,int pairs=1,
-        Quaternion? orientation=null,bool differential=false,Vector3 com=default)
+        Quaternion? orientation=null,bool differential=false,Vector3 com=default,Airframe? assembly=null)
     {
-        flow.Begin(GridPose(attitude,com),Center,airframe,omega,wind,rho);
+        flow.Begin(GridPose(attitude,com),assembly?.Center??Center,airframe,omega,wind,rho,assembly);
         for(int side=-1;side<=1;side+=2){
             var family=name is "Straight" or "Tail"?name:name+(side<0?"L":"R");
             var h=Hardware.All.Single(h=>h.Value.Name==family && h.Value.Size==size);
@@ -26,7 +26,7 @@ static class FlightChecks
             for(int j=0;j<pairs;j++){
                 var q=orientation??Quaternion.Identity;
                 var mount=new RelativeTransform(Vector3.Transform(new Vector3((float)(side*spacing)-.125f,-.125f,5*j-.125f),q),q);
-                flow.Add(mount,profile,h.Value,stroke,differential?side*deflection:deflection);
+                flow.Add(mount,profile,h.Value,stroke,differential?side*deflection:deflection,assembly==null?0:side<0?1:2);
             }
         }
         Vector3D lift=default,drag=default,moment=default;
@@ -45,23 +45,71 @@ static class FlightChecks
     internal static void Run(Action<bool,string> check)
     {
         static bool Near(double x,double y,double tol=1e-5)=>Math.Abs(x-y)<=tol*Math.Max(1,Math.Abs(y));
+        var hud=new FlightHud();
+        void Display(Vector3D up,Vector3D nose,int width=1920){
+            var projection=new MatrixD{M11=1080d/width,M22=1,M34=-1};
+            hud.Build(width,1080,projection,up,nose,Vector3D.UnitY);
+            check(hud.Lines.All(l=>float.IsFinite(l.A.X+l.A.Y+l.B.X+l.B.Y)),"HUD finite vertices");
+        }
+        FlightHud.Line[] Horizon()=>hud.Lines.Where(l=>l.Color==FlightHud.Ink.Horizon &&
+            (l.A-l.B).LengthSquared()>400).ToArray();
+        Display(Vector3D.UnitY,-Vector3D.UnitZ);
+        check(hud.Nose==new Vector2(960,540) && Horizon().Length==2 &&
+            Horizon().All(l=>l.A.Y==540 && l.B.Y==540),"level at rest under planet gravity");
+        check(hud.Lines.All(l=>Math.Abs(l.A.Y-540)<60 && Math.Abs(l.A.X-960)<140),
+            "both views show only the zero and adjacent five degree marks");
+        var climbUp=new Vector3D(0,Math.Cos(6*Rad),-Math.Sin(6*Rad));
+        Display(climbUp,-Vector3D.UnitZ);
+        check(Near(Horizon().First().A.Y-540,540*Math.Tan(6*Rad)),"6 degree cockpit pitch");
+        Display(Vector3D.UnitX,-Vector3D.UnitZ);
+        check(Horizon().All(l=>l.A.X==960 && l.B.X==960) && Horizon().Length==2,"90 degree bank");
+        Display(Vector3D.UnitY,new Vector3D(.5,0,-1));
+        check(Near(hud.Nose?.X??0,1230) && hud.Lines.All(l=>Math.Abs(l.A.X-1230)<140),
+            "free look follows the projected nose horizontally");
+        Display(Vector3D.UnitY,new Vector3D(0,.5,-1));
+        check(hud.HasLadder && Near(hud.Nose?.Y??0,270) && Horizon().Length==0 &&
+            hud.Lines.All(l=>Math.Abs(l.A.Y-270)<100),"vertical free look follows the nose pitch");
+        Display(Vector3D.UnitY,new Vector3D(2,0,-1));
+        check(hud.Nose==null && !hud.HasLadder && hud.Lines.Count==0,"no ladder with nose outside viewport");
+        Display(Vector3D.UnitY,Vector3D.UnitZ);
+        check(hud.Lines.Count==0,"no ladder on an empty view");
+        Display(-Vector3D.UnitZ,-Vector3D.UnitZ);
+        check(hud.Lines.All(l=>l.Color==FlightHud.Ink.Aircraft),"no undefined vertical azimuth");
+        Display(default,-Vector3D.UnitZ);
+        check(hud.Lines.Count==7 && hud.Lines.All(l=>l.Color==FlightHud.Ink.Aircraft),
+            "nose alone without gravity");
+        foreach(int width in new[]{1440,1920,2560}){
+            foreach(double bank in new[]{-150d,-45,12,65,120}){
+                var up=new Vector3D(Math.Sin(bank*Rad)*Math.Cos(4*Rad),
+                    Math.Cos(bank*Rad)*Math.Cos(4*Rad),-Math.Sin(4*Rad));
+                var heading=new Vector3D(.45*Math.Cos(bank*Rad),-.45*Math.Sin(bank*Rad),-1);
+                Display(up,heading,width:width);
+                check(Horizon().Length==2,"banked horizon is visible near an off-axis nose");
+                foreach(var line in Horizon())foreach(var point in new[]{line.A,line.B}){
+                    var ray=new Vector3D((point.X-width*.5)/540,(540-point.Y)/540,-1);
+                    check(Math.Abs(Vector3D.Dot(ray,up))<1e-6,"zero line perpendicular to natural gravity");
+                }
+            }
+        }
         var level=Solve(Pitch(8),Cruise);
         check(Near(flow.Area,2*(3.8425+2.494*.46)),"area includes the surface once");
-        double cl=.34+4.65*8*Rad;
-        double expected=.5*.87*625*2*((cl+.94/(1+Math.Pow(25d/30,4)))*3.8425+(cl-.34)*2.494*.46);
-        check(Near(level.Lift.Y,expected*27),"independent SI dynamic pressure estimate and gameplay gain");
+        double a8=8*Rad;
+        double attached=1/(1+Math.Pow((1-Math.Cos(a8))/.04,3));
+        double symmetric=.72*Math.Sin(2*a8)+3.21*Math.Sin(a8)*attached;
+        double expected=.5*.87*625*2*((symmetric+.34*attached)*3.8425+symmetric*2.494*.46);
+        check(Near(level.Lift.Y,expected*18.24),"independent SI dynamic pressure estimate and gameplay scale");
         check(Near(flow.EffectiveSpeed,25),"pressure equivalent airspeed");
         check(Near(level.Lift.X,0)&&level.Drag.Z>0,"upright glide");
         var tail=Solve(Pitch(8),Cruise,"Tail");
         var fast=Solve(Pitch(8),Cruise*2,"Tail");
         check(Near(fast.Lift.Y,4*tail.Lift.Y)&&Near(fast.Drag.Z,4*tail.Drag.Z),"fixed CL dynamic pressure");
-        check(Airfoil.CamberGain(400,0)>.78 && Airfoil.CamberGain(10000,0)<.008,"low speed tuning fades at cruise");
+        check(Near(Solve(Pitch(8),Cruise*2).Lift.Y,4*level.Lift.Y),"dynamic pressure independent of speed regime");
         foreach(double alpha in new[]{0d,3,8,14}){
             double previous=0;
             for(int i=0;i<=400;i++){
                 double u=i*.25;
                 var lift=Airfoil.Section(.87,1,false,u*Math.Cos(alpha*Rad),-u*Math.Sin(alpha*Rad)).Lift;
-                check(lift>=previous,"no lift cliff through camber transition");
+                check(lift>=previous,"monotonic pressure response");
                 previous=lift;
             }
         }
@@ -70,8 +118,8 @@ static class FlightChecks
             Vector3D v0=new(0,0,-kmh/3.6);
             return (Solve(Pitch(pitch),v0,"Tip").Lift.Y+Solve(Pitch(pitch),v0).Lift.Y)/7533;
         }
-        check(Runway(0,72)>9 && Runway(2,72)>9.81 && Runway(0,77)>9.81,"runway load at logged mass and area");
-        Console.WriteLine($"7533 kg, 17.46 m², 72 km/h. 0° / 2°: {Runway(0,72):F2} / {Runway(2,72):F2} m/s²");
+        check(Runway(0,130)<9.81 && Runway(2,130)>9.81 && Runway(0,170)>9.81,"runway load at logged mass and area");
+        Console.WriteLine($"7533 kg, 17.46 m², 130 km/h. 0° / 2°: {Runway(0,130):F2} / {Runway(2,130):F2} m/s²");
         check(Near(Solve(Pitch(8),Cruise,rho:.435).Lift.Y,.5*level.Lift.Y),"density");
         check(Near(Solve(Pitch(8),Cruise,pairs:2).Lift.Y,2*level.Lift.Y),"two independent wing pairs");
         check(Near(Solve(Pitch(8),Cruise,wind:-Cruise).Lift.Y,Solve(Pitch(8),Cruise*2).Lift.Y),"headwind");
@@ -158,7 +206,7 @@ static class FlightChecks
             foreach(string size in new[]{"small","medium","large"}){
                 var weight=9.81*(size=="large"?20000:5000);
                 var full=Solve(Pitch(8),Cruise,name,size);
-                if(size!="small")check(Solve(Pitch(8),Cruise*(100d/90),name,size).Lift.Y>weight,"actual mounted pair support "+name);
+                if(size!="small")check(Solve(Pitch(8),Cruise*(125d/90),name,size).Lift.Y>weight,"actual mounted pair support "+name);
                 if(size=="medium"){
                     var doubled=Solve(Pitch(8),Cruise,name,size,pairs:2);
                     check(Near(doubled.Lift.Y,2*full.Lift.Y),"10 t with two pairs "+name);
@@ -168,6 +216,135 @@ static class FlightChecks
         // Bank at the same incidence. Choose speed so L cos(bank) = mg.
         // Lift supplies the centripetal acceleration. Drag still slows the aircraft.
         const double mass=5000,g=9.81,dt=1d/60;
+        // Logged Over Modium masses. Each large glider previously ran the
+        // 100 m/s² limiter against its own tiny supporting grid.
+        const double mountsKg=5374+5351,overModium=135820+mountsKg;
+        // Reference flight envelope. No aircraft parameters enter the polar.
+        const double weightN=146291*19.62;
+        var glider=Hardware.All.Values.Single(w=>w.Name=="GlideL" && w.Large);
+        var hullPose=GridPose(Bank(31)*Pitch(14),new(1,2,-3));
+        var otherWing=Hardware.All.Values.Single(w=>w.Name=="GlideR" && w.Large);
+        foreach(float span in new[]{1f,glider.StrokeAt(2760)}){
+            // Two different moving grids, one pilot. The mounts are on
+            // opposite sides of the aircraft center, irrespective of grid origins.
+            float BladeRoll(Device wing,int mode){
+                var local=new RelativeTransform(new Vector3(wing.Side*5,-.125f,0),Quaternion.Identity);
+                var mount=WingFlow.OnAirframe(local*hullPose,hullPose);
+                var torque=wing.ControlTorque(mount.Position,mount.Orientation,new(0,0,0),span);
+                var target=Device.PilotMix(torque,Vector3.UnitZ,mode)*wing.SurfaceLimit(span);
+                return wing.BladeTurn(wing.Sections,span,target);
+            }
+            foreach(int mode in new[]{0,2}){
+                float l=BladeRoll(glider,mode),r=BladeRoll(otherWing,mode);
+                check(l*r<0 && Math.Min(Math.Abs(l),Math.Abs(r))>.18,"opposed telescoping ailerons on connected grids");
+            }
+            check(BladeRoll(glider,4)==0 && BladeRoll(otherWing,4)==0,"neutral setting keeps both ailerons centered");
+        }
+        (double Support,double Drag) Trial(double kmh,double degrees,double span){
+            float t=glider.StrokeAt((int)Math.Round(span*glider.SpanMm));
+            var f=Solve(Pitch(degrees),new(0,0,-kmh/3.6),"Glide","large",rho:.83,stroke:t);
+            return (f.Lift.Y/weightN,f.Drag.Z);
+        }
+        check(Math.Abs(Trial(300,8,1).Support-1)<.001,"300 km/h full span supports reference aircraft");
+        check(Math.Abs(Trial(400,3,1).Support-1)<.02,"400 km/h cruise trim");
+        check(Trial(500,3,.325).Support is >.48 and <.55,"stub wings carry about half at cruise incidence");
+        foreach(double degrees in new[]{0d,3,8,12}){
+            double prevLift=0,prevDrag=0;
+            for(int j=1;j<=200;j++){
+                var sample=Trial(500,degrees,j/200d);
+                check(sample.Support>prevLift && sample.Drag>prevDrag,"more exposed span adds lift and drag");
+                prevLift=sample.Support;
+                prevDrag=sample.Drag;
+            }
+        }
+        foreach(int kmh in new[]{200,250,300,350,400,450,500,600,700,800,900,1080}){
+            double lo=0,hi=1;
+            for(int j=0;j<18;j++){
+                double mid=(lo+hi)/2;
+                if(Trial(kmh,3,mid).Support<1)lo=mid;else hi=mid;
+            }
+            var target=Trial(kmh,3,hi);
+            Console.WriteLine($"Envelope {kmh} km/h, full 8° {Trial(kmh,8,1).Support:P1}, cruise 3° {hi:P1} span, {target.Support:P1} support, {target.Drag/1000:F0} kN drag.");
+        }
+        check(mountsKg*100<overModium*g,"old wing-grid ceiling below 1 g");
+
+        var hingePose=new RelativeTransform(new(7,-3,2),Pitch(-6)*Bank(17));
+        var relative=WingFlow.OnAirframe(hingePose*hullPose,hullPose);
+        check((relative.Position-hingePose.Position).Length()<.0001 &&
+            (Vector3.Transform(Vector3.UnitY,relative.Orientation)-
+             Vector3.Transform(Vector3.UnitY,hingePose.Orientation)).Length()<.0001,"hinged wing position and incidence");
+        check(Near(Solve(Pitch(8),Cruise,"Tail").Lift.Y,tail.Lift.Y),"no armor gain on stabilizers");
+        check(Solve(Pitch(8),Cruise,"Glide","large",stroke:0).Lift.Length()==0,"retracted armored glider");
+        var group=new Airframe();
+        void Part(double kg,double x,Vector3D v,Vector3D spin=default){
+            group.Add(new(Center+Vector3D.UnitX*x,Quaternion.Identity),
+                new(){InvMass=(float)(1/kg),InvInertiaTensor=new Vector3((float)(1/(kg*25))),
+                    InertiaMajorAxisRotation=Quaternion.Identity},
+                new(){LinearVelocity=(Vector3)v,AngularVelocity=(Vector3)spin},default);
+        }
+        Part(1000,-5,Cruise);
+        Part(1000,5,Cruise);
+        check(group.Resolve() && (group.Center-Center).Length()<1e-6,"shared center of mass");
+        var spinChange=group.AngularChange(new(50000,0,100000));
+        check((spinChange-new Vector3D(1,0,1)).Length()<1e-5,"off-axis impulse uses parallel-axis inertia");
+        var left=group.Apply(0,Vector3D.UnitY,spinChange);
+        var rightOutput=group.Apply(1,Vector3D.UnitY,spinChange);
+        check(Near(left.LinearVelocity.Y,-4) && Near(rightOutput.LinearVelocity.Y,6),"shared acceleration with opposite roll velocities");
+        group.Clear();
+        Part(1000,-5,Cruise,Vector3D.UnitZ);
+        Part(1000,5,Cruise,-Vector3D.UnitZ);
+        check(group.Resolve() && Near(group.RelativeFlow(0,Center).Y,5) &&
+            Near(group.Apply(1,default,Vector3D.UnitZ).AngularVelocity.Z,0),"preserve relative hinge flow and spin");
+        // All designs must use the same load per exposed
+        // square metre of airfoil and blade, even at partial extension.
+        foreach(string kind in new[]{"Straight","Tip","Sweep","Glide","Delta"}){
+            var item=Hardware.All.Single(h=>h.Value.Name==(kind=="Straight"?kind:kind+"L") && h.Value.Large);
+            var wing=item.Value;
+            foreach(float stroke in wing.Glider?new[]{1f,wing.StrokeAt(5850)}:new[]{1f}){
+                const double rho=.83,speedMs=150,angle=5*Rad;
+                double u=speedMs*Math.Cos(angle),normalSpeed=-speedMs*Math.Sin(angle);
+                double original=0;
+                if(!wing.Glider){
+                    original+=Airfoil.Section(rho,Profile.All[item.Key].Area,false,u,normalSpeed).Lift;
+                    original+=Airfoil.Section(rho,wing.BladeDepth*wing.BladeSpan,true,u,normalSpeed).Lift;
+                }
+                for(int j=1;j<=wing.Sections;j++){
+                    original+=Airfoil.Section(rho,wing.Panel(j,stroke).Area,false,u,normalSpeed).Lift;
+                    original+=Airfoil.Section(rho,wing.BladeArea(j,stroke),true,u,normalSpeed).Lift;
+                }
+                original*=2*Airfoil.GameForceScale;
+                var tuned=Solve(Pitch(5),new(0,0,-speedMs),kind,"large",rho:rho,stroke:stroke);
+                check(Near(tuned.Lift.Y,original),"shared lift per exposed area "+kind);
+            }
+        }
+        foreach(double kg in new[]{overModium,300000,600000}){
+            var speed=new Vector3D(0,0,-300);
+            group.Clear();
+            Part(kg-mountsKg,0,speed);
+            Part(5374,-5,speed);
+            Part(5351,5,speed);
+            check(group.Resolve() && Near(group.Kg,kg) && Near((group.Center-Center).X,-115/kg),"three-grid aircraft");
+            var loads=Solve(Quaternion.Identity,speed,"Glide","large",rho:.908,assembly:group);
+            check(Math.Abs(flow.Area-60.18)<.02 && Math.Abs(loads.Torque.Z)<1,"logged pair area and roll balance");
+            var bodyHeavy=new RigidBodyData{LinearVelocity=(Vector3)speed};
+            AirStep heavy=default;
+            check(heavy.Apply(flow,default,GridPose(Quaternion.Identity,default),group.Center,speed,dt,ref bodyHeavy,out _),
+                "airframe impulse applied");
+            check(heavy.Lift.Y/kg>1.5*g && heavy.Drag<6366297,"vertical margin and logged thrust cover wing drag");
+            check(Solve(Pitch(4),speed,"Glide","large",rho:.908).Lift.Y>2*kg*g,"2 g at modest incidence");
+            double delivered=0;
+            for(int n=0;n<3;n++){
+                var output=group.Apply(n,(Vector3D)bodyHeavy.LinearVelocity-speed,(Vector3D)bodyHeavy.AngularVelocity);
+                delivered+=group[n].Kg*output.LinearVelocity.Y/dt;
+            }
+            check(Math.Abs(delivered-heavy.Lift.Y)<.01*heavy.Lift.Y,"distribute the applied impulse exactly once");
+            check(bodyHeavy.LinearVelocity.Length()<=300 && bodyHeavy.AngularVelocity.Length()<=15*dt+.0001,
+                "flight step remains dissipative and bounded");
+            Console.WriteLine($"Large gliders {kg:F0} kg, 1080 km/h, level: {heavy.Lift.Y/kg:F2} m/s² vertical, {heavy.Drag:F0} N drag");
+            double approachKmh=225*Math.Sqrt(kg/overModium);
+            var approach=Solve(Pitch(8),new(0,0,-approachKmh/3.6),"Glide","large");
+            check(approach.Lift.Y>kg*g,"armored pair approach support at 8 degrees");
+        }
         var props=new RigidBodyMassProperties{
             InvMass=1f/(float)mass,InvInertiaTensor=new Vector3(1f/3000,1f/18000,1f/15000),
             InertiaMajorAxisRotation=Quaternion.Identity
@@ -177,7 +354,7 @@ static class FlightChecks
             var step=default(AirStep);
             var pose=GridPose(attitude,props.CenterOfMass);
             check(step.Apply(flow,props,pose,Center,speed,dt,ref body,out var scale),"SE2 impulse applied");
-            check(scale.Linear==1 && scale.Angular==1,"ordinary flight without clamping");
+            check(Near(scale.Linear,1) && Near(scale.Angular,1),"ordinary flight without clamping");
             return body;
         }
         // Energy comparison in the instantaneous flight frame. Hold bank,
@@ -323,7 +500,7 @@ static class FlightChecks
         Console.WriteLine($"Free pitch, 10 s: COM Z {props.CenterOfMass.Z:F3} m, pitch drift {pitch-trimPitch:F4}°, velocity change {(velocity-initial).Length():F5} m/s.");
         check(Math.Abs(pitch-trimPitch)<.05 && (velocity-initial).Length()<.02,"free unpowered glide in pitch trim");
         var scale=WingFlow.Scales(Cruise,default,new(0,500,25),new(10000,0,0),new(0,.1,.005),new(2,0,0),dt);
-        check(scale.Linear==1 && scale.Angular<1,"rotation clamp does not cut translation");
+        check(Near(scale.Linear,1) && scale.Angular<1,"rotation clamp does not cut translation");
         var random=new Random(123);
         double Rand()=>random.NextDouble()*2-1;
         for(int i=0;i<3000;i++){

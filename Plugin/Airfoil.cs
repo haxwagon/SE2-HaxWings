@@ -4,53 +4,35 @@ namespace HaxWings;
 // to the wing's own upper normal, so a pitched-up wing has negative climb.
 internal static class Airfoil
 {
-    // Size the least powerful medium pair for 5 t at 100 km/h, 8 degrees,
-    // density .87 and 1 g, with the cockpit recovery margin. Apply the same
-    // scale to lift and drag on exposed airfoils to retain their glide ratio.
-    internal const double GameForceScale=27;
-    const double CamberedClAtZero=.34;
-    // Passive low-speed camber for short SE2 runways. Blend continuously with
-    // local flow, never throttle or world-up. The fourth-power taper leaves
-    // the cruise curve nearly unchanged. The stall blend below still applies.
-    internal static double CamberGain(double speed2,double alpha)
-    {
-        double x=speed2/(30*30);
-        double u=Math.Clamp(1+alpha/.175,0,1);
-        return .94*u*u*(3-2*u)/(1+x*x);
-    }
+    // One force scale for every exposed surface. Mass enters only when
+    // the resulting force and torque accelerate the connected aircraft.
+    internal const double GameForceScale=18.24;
     internal readonly record struct SectionLoad(double Speed,double PressureArea,double Lift,double ProfileDrag);
 
-    // Unscaled SI loads. Use only the velocity in the chord/normal plane.
     internal static SectionLoad Section(double density,double area,bool symmetric,double forward,double climb)
     {
         double speed2=forward*forward+climb*climb;
-        if(!(density>0 && area>0 && speed2>.001) || !double.IsFinite(density+area+speed2))return default;
-        double alpha=Math.Atan2(-climb,forward);
-        double attached=Math.Clamp((.52-Math.Abs(alpha))/.28,0,1);
-        attached=attached*attached*(3-2*attached);
-        double gain=symmetric?0:CamberGain(speed2,alpha);
-        double linear=Math.Clamp((symmetric?0:CamberedClAtZero)+gain+4.65*alpha,-1.28,1.35+gain*.8);
-        double cl=attached*linear+(1-attached)*.72*Math.Sin(2*alpha);
-        // Include the exposed hinges, seams and support hardware of a block
-        // aircraft. This term also acts in a zero-lift, power-off coast.
-        double profile=.032+(1-attached)*(1.2*climb*climb/speed2+.06);
+        if(!(density>0 && area>0 && speed2>0) || !double.IsFinite(density+area+speed2))return default;
+        double speed=Math.Sqrt(speed2);
+        double sin=-climb/speed,cos=forward/speed;
+        // Smooth periodic polar. Small-angle slope is 4.65 per radian.
+        // Attached lift fades into separated flow even in reverse flight.
+        double x=(1-cos)/.04;
+        double attached=1/(1+x*x*x);
+        double cl=1.44*sin*cos+attached*((symmetric?0:.34)+3.21*sin);
+        double profile=.032+.035*cl*cl+(1-attached)*(1.2*sin*sin+.06);
         double qS=.5*density*speed2*area;
-        return new(Math.Sqrt(speed2),qS,qS*cl,qS*profile);
+        return new(speed,qS,qS*cl,qS*profile);
     }
 
-    // CDi = CL² / (π e AR). Use the geometric area, before gameplay scaling.
+    // Smooth finite-span correction. As the case opens, even a sliver of
+    // exposed wing has finite drag per square metre. At high aspect ratio
+    // this tends to the ordinary lifting-line expression.
     internal static double Induced(double cl,double span,double area)
     {
         if(!(area>0 && span>0))return 0;
-        const double efficiency=.82;
-        // Lifting-line theory breaks down at the tiny spans of opening cassettes.
-        double aspect=Math.Max(1,span*span/area);
-        double induced=cl*cl/(Math.PI*efficiency*aspect);
-        // At equal supported weight the 27x gameplay scale lets a fast
-        // aircraft fly at tiny CL, making the ordinary CL² cost very small.
-        // Restore some of that cost, smoothly bounded to +0.05 CD so a
-        // high-incidence takeoff or flare does not get the full multiplier.
-        return induced+5*induced/(1+100*induced);
+        double aspect=span*span/area;
+        return cl*cl/(Math.PI*.82*Math.Sqrt(1+aspect*aspect));
     }
 
     // Small mouse corrections should not slam the hinge from side to side.

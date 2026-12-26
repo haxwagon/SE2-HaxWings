@@ -4,7 +4,7 @@ using Keen.VRage.Physics.Data;
 
 namespace HaxWings.Game;
 
-// Accumulate in SE2's own inertia frame, then apply once to the original body.
+// Accumulate forces about one center, then limit the combined response.
 internal struct AirStep
 {
     RigidBodyData delta;
@@ -18,7 +18,7 @@ internal struct AirStep
         if(!(n>1e-12)||!double.IsFinite(n))return;
         impulse+=change;
         moment+=Vector3D.Cross(at-center,change);
-        delta.ApplyImpulseAt(mass,pose,at,(Vector3)change);
+        if(mass.InvMass>0)delta.ApplyImpulseAt(mass,pose,at,(Vector3)change);
     }
     internal bool Apply(WingFlow wings,in RigidBodyMassProperties mass,in WorldTransform pose,
         Vector3D center,Vector3D airspeed,double dt,ref RigidBodyData body,out (double Linear,double Angular) scale)
@@ -62,6 +62,10 @@ internal struct AirStep
             Push(mass,pose,center,load.At,load.Force*dt);
         }
         if(impulse.LengthSquared()==0 && moment.LengthSquared()==0)return false;
+        if(wings.Assembly is {} assembly){
+            delta.LinearVelocity=(Vector3)(impulse/assembly.Kg);
+            delta.AngularVelocity=(Vector3)assembly.AngularChange(moment);
+        }
         scale=WingFlow.Scales(airspeed,(Vector3D)body.AngularVelocity,impulse,moment,
             (Vector3D)delta.LinearVelocity,(Vector3D)delta.AngularVelocity,dt);
         if(!(scale.Linear>0 && scale.Angular>0))return false;
@@ -71,12 +75,12 @@ internal struct AirStep
     }
 }
 
-// Reused by one server fleet, one grid at a time. Airflow at each quarter
+// Reused by one server fleet, one aircraft at a time. Airflow at each quarter
 // chord includes rigid-body rotation. No engine, cockpit or gravity inputs.
 internal sealed class WingFlow
 {
     readonly record struct Station(int Nose,int Up,int Height,int ChordPosition);
-    readonly record struct Strip(Station Row,Vector3D At,Vector3D Lift,Vector3D ProfileDrag,Vector3D Pressure,double LocalCl,Vector3D LiftAxis);
+    readonly record struct Strip(Station Row,Vector3D At,Vector3D Lift,Vector3D ProfileDrag,Vector3D Pressure,double LocalCl,Vector3D LiftAxis,double Speed);
     internal readonly record struct Load(Vector3D At,Vector3D Lift,Vector3D Drag)
     {
         public Vector3D Force=>Lift+Drag;
@@ -84,15 +88,21 @@ internal sealed class WingFlow
     struct Planform
     {
         public double Min,Max,Area,Width;
-        public readonly double InducedCoefficient(double cl)=>Airfoil.Induced(cl,Math.Min(Max-Min,2*Width),Area);
+        public readonly double InducedCoefficient(double cl){
+            double span=Max-Min;
+            // Smoothly limit the contribution of empty space between panels.
+            if(span>Width)span=Width*(2-Width/span);
+            return Airfoil.Induced(cl,span,Area);
+        }
     }
     readonly List<Strip> strips=new();
-    readonly record struct Mount(RelativeTransform Pose,Profile Profile,Device Spec,float Stroke,float Deflection);
+    readonly record struct Mount(RelativeTransform Pose,Profile Profile,Device Spec,float Stroke,float Deflection,int Member);
     readonly List<Mount> mounts=new();
     readonly Dictionary<Station,Planform> rows=new();
     Vector3D linear,angular,center;
     WorldTransform grid;
     double density;
+    internal Airframe? Assembly {get;private set;}
     internal double Area {get;private set;}
     double pressureArea;
     internal double EffectiveSpeed=>Area>0 ? Math.Sqrt(2*pressureArea/(density*Area)) : 0;
@@ -100,12 +110,13 @@ internal sealed class WingFlow
     internal double SideSpeed=>mainArea>0?Math.Sqrt(slipSquared/mainArea):0;
     internal double ForwardSpeed=>mainArea>0?forwardSum/mainArea:0;
     internal int Count=>strips.Count;
-    internal void Begin(WorldTransform pose,Vector3D com,Vector3D velocity,Vector3D spin,Vector3D wind,double rho)
+    internal void Begin(WorldTransform pose,Vector3D com,Vector3D velocity,Vector3D spin,Vector3D wind,double rho,Airframe? assembly=null)
     {
         mounts.Clear();
         grid=pose;
         center=com;
         density=rho;
+        Assembly=assembly;
         Reset(velocity-wind,spin);
     }
     void Reset(Vector3D velocity,Vector3D spin){
@@ -117,7 +128,7 @@ internal sealed class WingFlow
     }
     internal void Resample(Vector3D velocity,Vector3D spin){
         Reset(velocity,spin);
-        foreach(var m in mounts)Evaluate(m.Pose,m.Profile,m.Spec,m.Stroke,m.Deflection);
+        foreach(var m in mounts)Evaluate(m.Pose,m.Profile,m.Spec,m.Stroke,m.Deflection,m.Member);
     }
     internal int Substeps(in RigidBodyMassProperties mass,double dt){
         // Estimate the normal-velocity change per unit perturbation using
@@ -128,15 +139,25 @@ internal sealed class WingFlow
             double qArea=part.Pressure.Length();
             if(!(qArea>0))continue;
             var lever=part.At-center;
-            var speed=Speed(part.At);
-            var local=WorldTransform.TransformDirectionInv(Vector3D.Cross(lever,part.LiftAxis),grid);
-            var inertiaArm=Vector3D.Transform((Vector3D)local,mass.InvInertiaMajorAxisRotation);
-            double inv=mass.InvMass+Vector3D.Dot(inertiaArm*mass.InvInertiaTensor,inertiaArm);
-            response+=qArea*inv/Math.Max(1,speed.Length());
+            var arm=Vector3D.Cross(lever,part.LiftAxis);
+            double inv;
+            if(Assembly is {} combined)inv=1/combined.Kg+Vector3D.Dot(arm,combined.AngularChange(arm));
+            else{
+                var local=WorldTransform.TransformDirectionInv(arm,grid);
+                var inertiaArm=Vector3D.Transform((Vector3D)local,mass.InvInertiaMajorAxisRotation);
+                inv=mass.InvMass+Vector3D.Dot(inertiaArm*mass.InvInertiaTensor,inertiaArm);
+            }
+            response+=qArea*inv/Math.Max(1,part.Speed);
         }
         return Math.Clamp((int)Math.Ceiling(response*Airfoil.GameForceScale*5*dt/.75),1,8);
     }
-    internal Vector3D Speed(Vector3D point)=>linear+Vector3D.Cross(angular,point-center);
+    internal Vector3D Speed(Vector3D point,int member=0)=>linear+Vector3D.Cross(angular,point-center)+
+        (Assembly?.RelativeFlow(member,point)??Vector3D.Zero);
+    // Express hinged panels in the load-bearing grid's frame. Recompute
+    // every tick so folding, sweep and incidence follow the actual joint.
+    internal static RelativeTransform OnAirframe(WorldTransform panel,WorldTransform airframe) =>
+        new((Vector3)WorldTransform.TransformInv(panel.Position,airframe),
+            Quaternion.Conjugate(airframe.Orientation)*panel.Orientation);
     internal Load this[int i] {
         get{
             var part=strips[i];
@@ -145,17 +166,20 @@ internal sealed class WingFlow
                 (part.ProfileDrag+induced*part.Pressure)*Airfoil.GameForceScale);
         }
     }
-    // Grid-mounted blocks use cardinal axes. Group coplanar panels at the
+    // Group coplanar panels at the
     // same fore/aft station so span is measured across the assembled wing,
     // not across one telescoping strip. Bound the allowance for fuselage gaps.
-    static int Axis(Vector3 v)=>(int)Math.Round(v.X+2*v.Y+3*v.Z);
-    internal void Add(RelativeTransform mount,Profile profile,Device spec,float stroke,float deflection)
+    static int Axis(Vector3 v){
+        static int Quantize(float x)=>(int)Math.Round(x*256)+256;
+        return Quantize(v.X)|(Quantize(v.Y)<<10)|(Quantize(v.Z)<<20);
+    }
+    internal void Add(RelativeTransform mount,Profile profile,Device spec,float stroke,float deflection,int member=0)
     {
         if(!(density>0) || spec.Gear || spec.Chute)return;
-        mounts.Add(new(mount,profile,spec,stroke,deflection));
-        Evaluate(mount,profile,spec,stroke,deflection);
+        mounts.Add(new(mount,profile,spec,stroke,deflection,member));
+        Evaluate(mount,profile,spec,stroke,deflection,member);
     }
-    void Evaluate(RelativeTransform mount,Profile profile,Device spec,float stroke,float deflection){
+    void Evaluate(RelativeTransform mount,Profile profile,Device spec,float stroke,float deflection,int member){
         var pose=mount*grid;
         var front=WorldTransform.TransformDirection(new Vector3D(0,0,-1),pose);
         var normal=WorldTransform.TransformDirection(new Vector3D(0,1,0),pose);
@@ -177,7 +201,7 @@ internal sealed class WingFlow
         {
             if(!(area>0))return;
             var at=WorldTransform.Transform(new Vector3D(.125+x,.125+y,.125+z),pose);
-            var speed=Speed(at);
+            var speed=Speed(at,member);
             var (sin,cos)=Math.SinCos(angle);
             var nose=front*cos+normal*sin;
             var up=normal*cos-front*sin;
@@ -191,7 +215,7 @@ internal sealed class WingFlow
             // Only the exposed blade pays this pressure penalty. Opposite
             // ailerons both produce drag even when their net lift is zero.
             double hingeDrag=.65*sin*sin*load.PressureArea;
-            strips.Add(new(key,at,lift,skin-direction*(load.ProfileDrag+hingeDrag),-direction*load.PressureArea,0,liftAxis));
+            strips.Add(new(key,at,lift,skin-direction*(load.ProfileDrag+hingeDrag),-direction*load.PressureArea,0,liftAxis,speed.Length()));
             if(width>0){
                 double mid=lateral+(spanCenter??x);
                 row.Min=row.Width==0?mid-width/2:Math.Min(row.Min,mid-width/2);
@@ -234,14 +258,14 @@ internal sealed class WingFlow
             // forward surfaces can destabilize. Never convert slip to lift.
             double area=Area-startArea;
             var edge=WorldTransform.Transform(new Vector3D(.125,.125,.125+spec.Hinge+spec.BladeDepth),pose);
-            var local=Speed(edge);
+            var local=Speed(edge,member);
             double lateralSpeed=Vector3D.Dot(local,spanAxis),forwardSpeed=Vector3D.Dot(local,front);
             slipSquared+=area*lateralSpeed*lateralSpeed;
             forwardSum+=area*forwardSpeed;
             mainArea+=area;
             double crossFlow=.30*Math.Abs(forwardSpeed)+.045*Math.Abs(lateralSpeed);
             var resistance=spanAxis*(-.5*density*area*crossFlow*lateralSpeed);
-            if(resistance.LengthSquared()>1e-12)strips.Add(new(key,edge,default,resistance,default,0,default));
+            if(resistance.LengthSquared()>1e-12)strips.Add(new(key,edge,default,resistance,default,0,default,0));
         }
     }
 
@@ -251,14 +275,22 @@ internal sealed class WingFlow
         Vector3D torqueImpulse,Vector3D dv,Vector3D dw,double dt)
     {
         if(!(dt>0))return default;
-        double a=1/Math.Max(1,dv.Length()/(100*dt));
-        double b=1/Math.Max(1,dw.Length()/(15*dt));
+        // A soft limit keeps ordinary forces effectively linear and avoids
+        // an abrupt change of slope as the physics safety limit is reached.
+        static double Limit(double x){
+            double y=x*x;
+            y*=y;
+            y*=y;
+            return 1/Math.Sqrt(Math.Sqrt(Math.Sqrt(Math.Sqrt(1+y*y))));
+        }
+        double a=Limit(dv.Length()/(100*dt));
+        double b=Limit(dw.Length()/(15*dt));
         double w=Vector3D.Dot(v,impulse),r=Vector3D.Dot(omega,torqueImpulse);
         if(a*w+b*r>0)a=b=Math.Min(a,b);
         double loss=-(a*w+b*r);
         double second=.5*(a*a*Vector3D.Dot(impulse,dv)+b*b*Vector3D.Dot(torqueImpulse,dw));
         if(!double.IsFinite(loss+second) || loss<0)return default;
-        double safety=second>loss ? .99*loss/second : 1;
+        double safety=second>0 ? Limit(second/Math.Max(loss,1e-300)) : 1;
         return (a*safety,b*safety);
     }
 }

@@ -12,11 +12,15 @@ Single-player flight test for Space Engineers 2 4.1.1.97. This requires the SDK 
 
 ## Flight path marker
 
+The amber wings and center dot mark the cockpit nose. The mint zero line shows level flight perpendicular to natural planetary gravity. Pitch marks are 5° apart, with numbers every 10° and dashed marks below level. In both cockpit and third-person views, up to three short marks stay near the amber nose marker. Looking away from the nose hides the ladder. The velocity ring moves independently.
+
 When seated in atmosphere and moving at least 1 m/s, look for a mint ring with two wings and a short upright stroke. It marks your grid’s direction of motion relative to the world. In a crosswind the ring shows the ground track. The wings use airspeed. A marker below the nose means the actual path is lower than the nose points. It follows the camera in first and third person, turns into a chevron at the screen edge and hides behind the camera or when the HUD is hidden.
 
 ## Cockpit warning
 
-HaxWings adds the part of your wings’ lift that opposes gravity to the engine support used by the cockpit’s **Thrust Overload Warning**. This works on a forward-only airplane. The wings must be on the cockpit grid. Banking reduces vertical support. The warning can return as you slow down, stall or retract your wings.
+HaxWings adds the part of your wings’ lift that opposes gravity to the engine support used by the cockpit’s **Thrust Overload Warning**. Wings can be on the cockpit grid or on connected grids. Banking reduces vertical support. The warning can return as you slow down, stall or retract your wings.
+
+SE2’s ship connections determine which grids fly together, including mechanical joints and locked connectors. All locally owned dynamic grids contribute mass and rotational inertia, including grids without wings. The solver applies one combined change in motion about the shared center of mass and preserves movement at the joints. Disconnecting a grid removes its weight and wing support. An assembly attached to a static grid or a grid outside your ownership receives no flight impulse.
 
 With the stock SE2 4.1.1.97 settings, supporting 100% of the weight prevents a new warning. If the alarm is already sounding, reach 110% briefly to clear it. The cockpit still decides when to warn based on vertical motion, pilot input and its half-second delay. You can disable the warning per cockpit in Control Panel. The warning adjustment leaves thrust override, dampeners and flight physics unchanged.
 
@@ -26,26 +30,43 @@ The table shows the airspeed needed to support the listed mass at 1 g, air densi
 
 | Wing arrangement | Aircraft mass | Straight | Clipped | Swept | Extended straight | Extended swept |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| One Small pair | 5,000 kg | 163 km/h | 197 km/h | 208 km/h | 61 km/h | 75 km/h |
-| One Medium pair | 5,000 kg | 59 km/h | 71 km/h | 74 km/h | 38 km/h | 45 km/h |
-| Two Medium pairs | 10,000 kg | 59 km/h | 71 km/h | 74 km/h | 38 km/h | 45 km/h |
-| One Large pair | 20,000 kg | 59 km/h | 71 km/h | 74 km/h | 47 km/h | 55 km/h |
+| One Small pair | 5,000 kg | 212 km/h | 248 km/h | 261 km/h | 99 km/h | 117 km/h |
+| One Medium pair | 5,000 kg | 95 km/h | 111 km/h | 117 km/h | 63 km/h | 73 km/h |
+| Two Medium pairs | 10,000 kg | 95 km/h | 111 km/h | 117 km/h | 63 km/h | 73 km/h |
+| One Large pair | 20,000 kg | 95 km/h | 111 km/h | 117 km/h | 77 km/h | 89 km/h |
 
-For a 5,000 kg plane with one Medium straight pair, wing support alone balances weight at about 82 km/h with the nose level and 64 km/h at 5° on a level flight path. Place the main wheels just behind the center of mass so the aircraft can rotate. These speeds assume still air and no downward engine thrust.
+For a 5,000 kg plane with one Medium straight pair, wing support alone balances weight at about 175 km/h with the nose level and 110 km/h at 5° on a level flight path.
+
+### Heavy aircraft example
+
+At 146,291 kg, density 0.83 kg/m³ and effective downward acceleration 19.62 m/s², one Large straight telescoping pair supports the weight at 300 km/h and 8° angle of attack. These are model estimates in still air with neutral surfaces. In thinner air or a bank, increase speed, span or incidence. Leave a margin for maneuvers.
+
+| Airspeed | Angle of attack | Extension per side for level flight |
+| ---: | ---: | ---: |
+| 300 km/h | 8° | 100% |
+| 350 km/h | 5° | 99% |
+| 400 km/h | 3° | 99% |
+| 450 km/h | 3° | 78% |
+| 500 km/h | 3° | 63% |
+| 600 km/h | 3° | 44% |
+| 700 km/h | 3° | 32% |
+| 800 km/h | 3° | 25% |
+| 900 km/h | 3° | 20% |
+| 1,080 km/h | 3° | 14% |
 
 ## How flight works
 
 Cut the throttle with dampeners off. At the same airspeed, angle of attack and air density, the wings still carry the same load. The engines stop pushing, drag slows you down and lift falls as you lose airspeed. Lower the nose enough to trade altitude for speed. Angle of attack is the angle between the chord and the air-relative flight path. A level nose in a descent can still have positive angle of attack.
 
-Banking tilts the lift vector with the wing. In a coordinated level turn, vertical lift is `L cos(bank)` and sideways lift is `L sin(bank)`. At 60° you need twice the total lift to hold altitude, which takes about 41% more airspeed if the lift coefficient stays constant. Allow more speed as the low-speed lift bonus fades. Rolling to 90° sends the lift sideways. Pulling harder eventually stalls the wings.
+Banking tilts the lift vector with the wing. In a coordinated level turn, vertical lift is `L cos(bank)` and sideways lift is `L sin(bank)`. At 60° you need twice the total lift to hold altitude, which takes about 41% more airspeed if the lift coefficient stays constant. Rolling to 90° sends the lift sideways. Pulling harder eventually stalls the wings.
 
 ### What the solver measures
 
 1. At each panel's quarter chord, air-relative velocity is `v + ω × (point − center of mass) − wind`. Project onto the nose and upper normal of the mounted panel. Spanwise slip adds a small drag force and contributes no lift. Local rotation changes the airflow across the two wings.
 2. For forward and upward components `u` and `w`, use `q = ½ρ(u² + w²)`, `α = atan2(−w, u)` and [lift](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/) `L = q S CL`. Area S is the exposed planform in m². The trailing edge counts once. Panels still inside a case have zero area. Lift is perpendicular to local airflow and span. Doubling area doubles lift at equal flow. Doubling speed quadruples dynamic pressure. Lift also depends on the changing coefficient.
-3. Low-speed camber adds `B = 0.94 / (1 + (V / 30)⁴)` on cambered sections, with local chord-plane speed V in m/s. It fades to zero as incidence falls from 0° to −10°. Use `CL = CL₀ + B + 4.65α` in radians, limited to −1.28 through `1.35 + 0.8 B`. CL₀ is 0.34 on cambered panels. Both CL₀ and B are zero on stabilizers and trailing edges. Deflection changes trailing-edge incidence. From about 14° to 30° the model transitions to separated flow. Extra low-speed lift increases induced drag and shifts the trim point.
-4. Drag opposes flow. Profile drag starts at `CD₀ = 0.032`. Deflected trailing edges add pressure drag on their exposed area. For [induced drag](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/induced-drag-coefficient/), start with `CDi = CL² / (π × 0.82 × AR)`. The gameplay multiplier allows a low CL at speed, so the game adds `5 CDi / (1 + 100 CDi)` to make loaded turns cost speed. This extra term approaches 0.05 at high loads. Aligned panels share aspect ratio `AR = span² / area`. The measured span includes gaps up to one extra combined panel width, and AR has a lower bound of 1 for narrow sections. Each section combines its flap and main surface before squaring CL. Opposite ailerons still create drag.
-5. **Gameplay tuning** multiplies lift and wing drag together by 27 for heavy grids and short runways. A medium straight pair exposes 9.98 m². The coefficients and low-speed assist are gameplay choices. The low-speed assist depends only on local flow and wing incidence, so it works during power-off approaches too.
+3. The attached-flow fraction is `f = 1 / (1 + ((1 − cos α) / 0.04)³)`. The lift coefficient is `0.72 sin(2α) + f (C₀ + 3.21 sin α)`. Cambered panels use C₀ = 0.34. Stabilizers and trailing edges use zero. Lift rolls off smoothly as airflow separates.
+4. Profile drag uses `0.032 + 0.035 CL² + (1 − f)(1.2 sin² α + 0.06)`. A deflected blade adds hinge drag. Induced drag uses `CL² / (π × 0.82 × √(1 + AR²))`, with aspect ratio based on the exposed area and span of the row. The allowance for fuselage gaps approaches one extra combined panel width. Each section combines its flap and main surface before squaring CL.
+5. All wing types use a common force multiplier of 18.24. Aircraft mass affects acceleration and inertia. The aerodynamic coefficients depend on local airflow and geometry. At equal density and incidence, doubling airspeed quadruples the calculated forces before the physics safety limits.
 6. SE2 applies thruster impulses, dampeners, gravity and stock wind forces. HaxWings adds panel loads at their actual positions, plus gear and parachute drag. The solver recalculates panel airflow up to eight times per frame for large wings and long lever arms. A 65 ms control response smooths small inputs while preserving full travel. The simulator limits linear and angular changes separately and checks that aerodynamic impulses cannot add net kinetic energy in the moving air frame. It does not simulate wake shielding, hull airflow, ground effect or compressibility.
 
 ### Reproducing the flight checks
@@ -54,14 +75,14 @@ Use a 5,000 kg reference plane, one medium straight pair with centers 5 m apart,
 
 | Condition | Expected result |
 | --- | --- |
-| Powered level flight with thrust along the nose | 58.0 km/h with 7.70 kN thrust. The tilted engine supplies about 1.07 kN vertically. |
-| Immediate throttle cut | 47.98 kN of wing lift remains against 49.05 kN of weight. Speed starts to decrease. |
-| Steady glide with no thrust | 58.3 km/h, about 79.9 m forward and 12.7 m down in five seconds. |
-| 30° bank with initial vertical lift equal to weight | 63.4 km/h, 5.66 m/s² sideways and 54.8 m instantaneous turn radius. Drag slows an unpowered turn. |
+| Powered level flight with thrust along the nose | 93.7 km/h with 7.06 kN thrust. The tilted engine supplies about 0.98 kN vertically. |
+| Immediate throttle cut | 48.07 kN of wing lift remains against 49.05 kN of weight. Speed starts to decrease. |
+| Steady glide with no thrust | 94.1 km/h, about 129.4 m forward and 18.8 m down in five seconds. |
+| 30° bank with initial vertical lift equal to weight | 101.7 km/h, 5.66 m/s² sideways and 140.8 m instantaneous turn radius. Drag slows an unpowered turn. |
 
-In a separate zero-thrust test, the same reference plane starts at 216 km/h. The test adjusts incidence to hold altitude as the plane turns. After two seconds it reaches 195 km/h flying straight, 192 km/h at 45° of bank and 188 km/h at 60°. A descending plane can hold or gain speed as it loses altitude. The solver uses actual lift and airflow to calculate drag at any throttle setting.
+In a separate zero-thrust test, the same reference plane starts at 216 km/h. The test adjusts incidence to hold altitude as the plane turns. After two seconds it reaches 202 km/h flying straight, 200 km/h at 45° of bank and 198 km/h at 60°. A descending plane can hold or gain speed as it loses altitude. The solver uses actual lift and airflow to calculate drag at any throttle setting.
 
-The flight checks also release pitch for ten seconds with the center of mass 0.492 m forward of the wing centers. This is a trim point for that isolated pair. Tail position, payload and other forces move the trim point on a real build.
+The flight checks also release pitch for ten seconds with the center of mass 0.407 m forward of the wing centers. This is a trim point for that isolated pair. Tail position, payload and other forces move the trim point on a real build.
 
 For troubleshooting, look for **Flight** in the HaxWings log. Compare airspeed with wing flow, vertical lift with local gravity, and sideways lift during a bank. The log includes forward speed, lateral RMS speed across the main wings, climb rate relative to the air, rotation about local vertical, thrust, dampeners and limiter values. Compare the aerodynamic speed change with gravity along the flight path to see how much a descent offsets drag. Each grid records up to 600 samples per session while moving. Sampling increases during a skid.
 
@@ -90,7 +111,7 @@ For example, set both medium wings to 2 m minimum and 4.5 m maximum. Use a stock
 
 Mount the case on any of its five faces without a yellow door seam. Gliders stow in a 0.5 × 0.5 m case. Small, Medium and Large cases are 1.5, 2.5 and 4 m long. Leave 3.41, 5.12 or 8.52 m clear on the deployment side, respectively. The yellow seam marks two hinged doors. They open before any panels slide out. The trailing edges center before the panels slide back inside and the doors close. If blocked, clear the obstruction and command the wing again.
 
-Every wing has its own control surface. The rounded nose of each moving surface nests in a cove in the rear spar. At neutral it continues the wing skin. The default is automatic mixing. The controls use the moment arm relative to the center of mass to determine the sign of the deflection. The panel also offers pitch, roll, yaw, neutral and 12° or 25° landing flaps. Pilot input still adjusts the surfaces around the selected flap angle. Neutral holds them flush. For manual braking deploy the parachute from the cockpit toolbar after landing.
+Every wing has its own control surface. The rounded nose of each moving surface nests in a cove in the rear spar. At neutral it continues the wing skin. The default is automatic mixing. Connected wing grids use the pilot’s rotation commands and the shared center of mass. Select Roll on the left and right wings to isolate the ailerons. They should move in opposite directions when rolling, once extension has stopped. The controls use the moment arm relative to the center of mass to determine the sign of the deflection. The panel also offers pitch, roll, yaw, neutral and 12° or 25° landing flaps. Pilot input still adjusts the surfaces around the selected flap angle. Neutral holds them flush. For manual braking deploy the parachute from the cockpit toolbar after landing.
 
 [View the glider housing closed and partly deployed](docs/wing-case.png).
 

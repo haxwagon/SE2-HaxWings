@@ -61,7 +61,18 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
             components.OfType<PermissionsSessionComponent>().Any(p=>p.CanUseBlockAction(
                 target.Entity,Grid.Entity,ids.LocalIdentity,StringId.Get("Unrestricted")));
     }
-    float Deflection(){
+    long pilotFrame=-1;
+    float connectedCommand;
+    bool reportedMotion,reportedBlock;
+    // Both hooks run on the simulation thread. Equipment may run before
+    // flight, so consume an input from this tick or the preceding tick only.
+    internal void SetPilot(long frame,RelativeTransform mount,Vector3 center,Vector3 input,Quaternion? reference){
+        pilotFrame=frame;
+        connectedCommand=Device.PilotMix(spec.ControlTorque(mount.Position,mount.Orientation,center,Fraction),
+            input,mode,reference);
+    }
+    float Deflection(long time){
+        if(pilotFrame>=0 && time>=pilotFrame && time-pilotFrame<=TimeSpan.TicksPerSecond/30)return connectedCommand;
         if(!Grid.Data.TryGet<ControlData>(out var input)||!Grid.Data.TryGet<RigidBodyMassProperties>(out var mass))return Device.Mix(default,default,mode);
         var pose=block.Data.Get<RelativeTransform>();
         // Downward trailing edge increases lift. Project the requested torque
@@ -116,7 +127,7 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
             // during correction. A fresh command uses the configured stops.
             float target=action==0?Fraction:spec.Destination(limits,Fraction,action);
             float range=target==Fraction?spec.SurfaceLimit(Fraction):0;
-            float wanted=range>0&&block.Functional?Deflection()*range:0;
+            float wanted=range>0&&block.Functional?Deflection(time)*range:0;
             float turn=Airfoil.Servo(steering,wanted,dt);
             // Return the trailing edge to neutral before sliding panels together.
             float next=spec.Glider&&block.Functional&&steering==0?
@@ -124,9 +135,17 @@ internal sealed partial class Actuator(FunctionalBlockComponent block,Device spe
             if(next!=Fraction||turn!=steering){
                 if(shape!.Move(next,true,turn)){
                     Fraction=next;steering=turn;
+                    if(spec.Glider && !reportedMotion && Math.Abs(turn)>.025f){
+                        reportedMotion=true;
+                        Log.Write($"{spec.Name} {spec.Size} surface moved to {spec.BladeTurn(spec.Sections,Fraction,turn)*57.296f:F1}°, target {wanted*57.296f:F1}°");
+                    }
                     if(message.StartsWith("Blocked",StringComparison.Ordinal))message="";
                 }else{
                     action=0;message="Blocked · "+shape.Blocker;
+                    if(spec.Glider && !reportedBlock && next==Fraction){
+                        reportedBlock=true;
+                        Log.Write($"{spec.Name} {spec.Size} surface blocked by {shape.Blocker}");
+                    }
                 }
             }
             if(Fraction==target)action=0;
